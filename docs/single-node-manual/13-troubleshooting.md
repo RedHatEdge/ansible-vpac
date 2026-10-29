@@ -114,7 +114,7 @@ done
 # Any affinity inside the isolated set is the fault.
 ```
 
-**Fix:** re-pin those IRQs to the housekeeping cores and make it persistent so it re-applies after the tuned profile and any NIC change (step 08, "Pin the process-bus NIC IRQs to the housekeeping cores").
+**Fix:** re-apply the placement with `sudo systemctl restart ssc600-startup.service` (step 09). The service places the IRQs only when it runs, so run it again after every `ethtool -L`/`-G` or link reset on a process-bus NIC.
 
 ## NIC channel or queue changes have no effect — `ethtool -L` fails, tuned's `netdev_queue_count` is ignored
 
@@ -164,7 +164,7 @@ driver, including kernel and firmware updates.
 ABB's setup script stops at the first error from the cache partition onwards, so one cause leaves both the cache partition and the process-bus IRQ placement undone.
 
 **Causes, in order of likelihood:**
-1. **L3 cache allocation is off in the kernel.** `/sys/fs/resctrl/info/` has no `L3` directory, even though the CPU flags include `cat_l3`, and `pqos -d` lists only memory bandwidth allocation. The kernel turns L3 cache allocation off by default on Skylake-SP and Cascade Lake Xeons (family 6, model 85); `rdt=l3cat` is missing from the kernel command line (step 06 profile, step 08 check).
+1. **L3 cache allocation is off in the kernel.** `/sys/fs/resctrl/info/` has no `L3` directory, even though the CPU flags include `cat_l3`, and `sudo pqos -d` lists only memory bandwidth allocation. The kernel turns L3 cache allocation off by default on Skylake-SP and Cascade Lake Xeons (family 6, model 85); `rdt=l3cat` is missing from the kernel command line (step 06 profile, step 08 check).
 2. **A cache mask does not fit the CPU.** `RT_CACHE` or `NON_RT_CACHE` sets a bit outside `/sys/fs/resctrl/info/L3/cbm_mask`.
 3. **`/sys/fs/resctrl` is not mounted**, or the drop-in's `Requires=sys-fs-resctrl.mount` is missing (step 09).
 
@@ -232,14 +232,14 @@ If a symptom is not listed here, check `journalctl -xe`, `sudo virsh dumpxml ssc
 
 ### Prerequisites
 
-- CPU must support Intel CAT (check with `pqos -d` or `cpuid`)
+- CPU must support Intel CAT (check with `sudo pqos -d` or `cpuid`)
 - `intel-cmt-cat` package installed
 - Root access
 
 ### Step 1: Determine available cache ways
 
 ```bash
-pqos -s
+sudo pqos -s
 ```
 
 Look at the default COS0 mask. This is the bitmask of all available LLC ways. For example, `0x7ff` means 11 ways (bits 0-10).
@@ -275,9 +275,9 @@ To compute a mask: for ways M through N, the mask is `((1 << (N - M + 1)) - 1) <
 ### Step 4: Apply configuration
 
 ```bash
-pqos -R                                        # reset to defaults
-pqos -e "llc:0=<mask0>;llc:1=<mask1>"          # set COS bitmasks
-pqos -a "llc:1=<core_list>"                    # assign cores to COS
+sudo pqos -R                                   # reset to defaults
+sudo pqos -e "llc:0=<mask0>;llc:1=<mask1>"     # set COS bitmasks
+sudo pqos -a "llc:1=<core_list>"               # assign cores to COS
 ```
 
 All cores default to COS0 after reset. Only reassign cores that belong to non-default partitions.
@@ -285,7 +285,7 @@ All cores default to COS0 after reset. Only reassign cores that belong to non-de
 ### Step 5: Verify
 
 ```bash
-pqos -s
+sudo pqos -s
 ```
 
 Confirm each COS shows the expected mask and core assignments.
@@ -297,8 +297,8 @@ For an Intel Xeon Gold 6226R CPU @ 2.90GHz (1 socket, 16 cores) with a 22 MiB,
 partition (3 ways) for cores 13-15:
 
 ```bash
-pqos -e "llc:0=0x0ff;llc:1=0x700"    # general: ways 0-7 (16 MiB) | RT: ways 8-10 (6 MiB)
-pqos -a "llc:1=13,14,15"
+sudo pqos -e "llc:0=0x0ff;llc:1=0x700"    # general: ways 0-7 (16 MiB) | RT: ways 8-10 (6 MiB)
+sudo pqos -a "llc:1=13,14,15"
 ```
 
 (`0x600` would be only 2 ways = 4 MiB on this part — below the 6 MiB the relay

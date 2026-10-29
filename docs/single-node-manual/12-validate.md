@@ -22,7 +22,7 @@ All six isolated cores (`10-15` in the example) should be absent from the genera
 The **RT cache class** should contain `RT_CORES` — the relay's *protection* cores only. In the
 step-09 example that is **`13-15`** (three cores): SSC600 vCPU 0, on host core 12, runs the relay's
 OS/WebHMI and is deliberately excluded so its activity cannot evict the protection cores' cache
-lines. Confirm with `pqos -s`; the RT class must not list core 12.
+lines. Confirm with `sudo pqos -s`; the RT class must not list core 12.
 
 Check the partition is large enough **for this CPU**, not by copying a mask. A cache bitmask is a
 fraction of the L3, not a quantity of it, so the same mask is a different number of MiB on every
@@ -31,7 +31,7 @@ part:
 ```bash
 lscpu | grep -i '^L3'                     # total L3
 cat /sys/fs/resctrl/info/L3/cbm_mask      # bit count = number of ways
-pqos -s                                   # current masks and core assignment
+sudo pqos -s                              # current masks and core assignment
 ```
 
 MiB per way = L3 total ÷ ways. Multiply by the set bits in the RT mask; the relay's vendor
@@ -44,11 +44,14 @@ carried over from another machine can silently land below the floor.
 `cyclictest` measures scheduling latency on the isolated cores. Run it on the isolated cores while the VM is running, so the measurement reflects operating conditions:
 
 ```bash
-# Measure on the isolated cores (adjust the range to yours), 5-minute run.
-sudo cyclictest -m -p 95 -t1 -a 10-15 -i 200 -D 5m
+# One measuring thread per isolated core (adjust the range to yours), 5-minute run.
+# -t with no number starts one thread per core in the -a range, each pinned to its core.
+sudo cyclictest -m -p 95 -t -a 10-15 -i 200 -D 5m
 ```
 
-Read the **Max** latency. For a protection host the target is below approximately **100 µs** worst-case (the architecture pattern's real-time guarantee). A Max in the low tens of microseconds is acceptable; a Max in the hundreds indicates contention on the cores. Review isolation (step 08), the governor, C-states (BIOS, step 01), and confirm hyper-threading is disabled.
+At priority 95 the measuring thread on each vCPU core preempts the relay's vCPU (priority 50) once per interval. Run the measurement while commissioning, before the relay is in service.
+
+cyclictest prints one `T:` line per core, in the order of the `-a` range. Read the **Max** on every line. For a protection host the target is below approximately **100 µs** worst-case (the architecture pattern's real-time guarantee). A Max in the low tens of microseconds is acceptable; a Max in the hundreds indicates contention on the cores. Review isolation (step 08), the governor, C-states (BIOS, step 01), and confirm hyper-threading is disabled.
 
 > Run cyclictest **with the relay running and process-bus traffic flowing**, for long enough to catch intermittent spikes — an idle, short run hides the most important failure mode (a periodic event landing on an isolated core). A clean run for minutes that then spikes to milliseconds points at the device-IRQ and helper-thread checks below, not at the kernel tuning above.
 
@@ -62,10 +65,10 @@ systemctl is-active irqbalance        # inactive
 
 # 2. The process-bus NIC IRQs must be on the process-bus IRQ core(s) — ABB's
 #    setup service places them at boot (step 09, CPUMASK); a queue/ring change
-#    can re-spread them. Each line's affinity must be a CPUMASK core, never an
+#    can re-spread them. "set" must be a CPUMASK core on every line, never an
 #    emulator or vCPU core:
 for irq in $(grep -E 'ens2f0|ens2f1' /proc/interrupts | cut -d: -f1); do   # your NICS
-  echo "irq$irq -> $(cat /proc/irq/$irq/effective_affinity_list)"
+  echo "irq$irq -> set $(cat /proc/irq/$irq/smp_affinity_list), effective $(cat /proc/irq/$irq/effective_affinity_list)"
 done
 systemctl is-active ssc600-startup.service   # active
 
@@ -80,6 +83,8 @@ done
 #    silently refused (step 08):
 lsmod | grep -w irdma                 # no output
 ```
+
+In check 2, `set` is the placement the service wrote and `effective` is the core the interrupt is delivered to. `effective` can lag: a queue that has taken no interrupt since the service ran can still show its old core. Where the interrupts land is in `/proc/interrupts`. Run `grep -E 'CPU|ens2f0' /proc/interrupts` twice, a few seconds apart; the counts should grow only in the CPUMASK core's column.
 
 Cross-check the IRQ affinities against the step 06 layout: a process-bus IRQ off its `CPUMASK` core, or any device IRQ on an emulator or vCPU core, injects jitter into the relay. Re-apply the placement with `sudo systemctl restart ssc600-startup.service` (step 09).
 

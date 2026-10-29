@@ -146,9 +146,11 @@ journalctl -u ssc600-startup.service -b --no-pager | tail -40
 sudo pqos -s                                            # RT_CORES in their own class with RT_CACHE
 # The script selects a NIC's IRQs by its name in /proc/interrupts; check the same set:
 for irq in $(grep -E 'ens2f0' /proc/interrupts | cut -d: -f1); do   # your NICS, e.g. 'ens2f0|ens2f1'
-  echo "irq$irq -> $(cat /proc/irq/$irq/effective_affinity_list)"
+  echo "irq$irq -> $(cat /proc/irq/$irq/smp_affinity_list)"
 done                                                    # every line: a CPUMASK core
 ```
+
+This reads `smp_affinity_list`, the placement the script set. `effective_affinity_list` can lag behind it: a queue that has taken no interrupt since the script ran can still show its old core there (step 12).
 
 The script logs every command to the journal. Reading that log:
 

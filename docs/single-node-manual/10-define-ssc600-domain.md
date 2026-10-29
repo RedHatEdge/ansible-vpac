@@ -285,6 +285,8 @@ grep -E '<uuid>|<mac address' ~/ssc600-01.defined.xml
 
 ABB's `qemu.hook` (step 09) runs when the relay VM starts. It acts only on domains whose name contains `ssc600`. It waits for the VM's QEMU process, then moves the VM's vhost-net threads and its `kvm-pit` thread onto the cores of the QEMU process (the `<emulatorpin>` set) at real-time priority 1.
 
+ABB's setup service (step 09) moves every kernel thread, `kvm-pit` included, to `NON_RT_CORES` each time it runs. When it runs after the VM has started (a restart of the service, or a boot in which the VM starts first), `kvm-pit` keeps priority 1 but ends on the housekeeping cores. On RHEL 10 the service leaves the vhost-net threads where the hook put them.
+
 libvirt executes only the single script at `/etc/libvirt/hooks/qemu`, so installing this file replaces
 anything already at that path. If the host already carries a hook supplied with another workload, that
 hook may set the CPU affinity or scheduling policy its guest depends on. Check before overwriting.
