@@ -32,6 +32,7 @@ flowchart LR
     station["station bond → br-station"]
     hb["heartbeat NIC"]
     ptp["PTP NIC"]
+    procbus["process-bus NIC per relay — A + B under PRP"]
     bmc["BMC port"]
   end
 
@@ -40,11 +41,13 @@ flowchart LR
   station -. carries .-> stationN(["IEC 61850 MMS / HMI — VLAN trunk"])
   hb -. carries .-> hbN(["corosync ring ONLY"])
   ptp -. carries .-> ptpN(["ptp4l ONLY — no bridge / bond / macvtap"])
+  procbus -. carries .-> procbusN(["SV + GOOSE straight to the relay VM by macvtap — no host IP"])
   bmc -. carries .-> bmcN(["STONITH (out-of-band)"])
 
   classDef mustdedicate fill:#fff5d8,stroke:#c80,color:#000
   hb:::mustdedicate
   ptp:::mustdedicate
+  procbus:::mustdedicate
 ```
 
 | Network | Purpose | Typical separation |
@@ -73,7 +76,7 @@ Mitigation: PTP runs on a **dedicated NIC** that is not a bridge member, not a b
 
 All three nodes are identical at every level — same hardware, same RHEL 9 + kernel-rt, same RT tuning, same Ceph daemons (MON+MGR+OSDs), same Pacemaker membership, same dedicated PTP NIC. Identical hardware is a deliberate constraint of the architecture: it lets *any* VM run on *any* node after a failure without per-host quirks, and lets the deployment automation treat the three as fungible peers.
 
-Per-VM placement preferences (for example, pinning a VM that needs a specific PCI device to the node where that device lives) belong in `vm_catalog` entries via `target_host` + `allowed_hosts`. Pacemaker honors those constraints during normal operation but is free to place a VM elsewhere if its preferred host is unavailable. The blueprint does NOT use inventory groups that imply node-role differences (e.g. "this node is for Windows VMs only") — that would defeat the architecture's any-VM-anywhere property.
+Per-VM placement preferences (for example, pinning a VM that needs a specific PCI device to the node where that device lives) belong in `vm_catalog` entries via `target_host` + `allowed_hosts`. Pacemaker honors those constraints during normal operation but is free to place a VM elsewhere if its preferred host is unavailable. Relay VMs are the exception: an `ssc600` entry must set `pinned: true` and `allow_migrate: false` (stage 80 refuses it otherwise), so it runs only on its `target_host`, and its redundancy is a second pinned instance on another node. The blueprint does NOT use inventory groups that imply node-role differences (e.g. "this node is for Windows VMs only") — that would defeat the architecture's any-VM-anywhere property.
 
 ## Real-time guarantees
 
