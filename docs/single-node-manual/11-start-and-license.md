@@ -15,19 +15,27 @@ Enable automatic start when the host boots, so the relay restarts after a power 
 sudo virsh autostart ssc600-01
 ```
 
-## Pin the relay's vhost-net threads
+## Check the relay's vhost-net threads
 
-Now that the VM is running, its `vhost-net` kernel threads exist. They move the network traffic (including the GOOSE/Sampled-Value multicast) between the host and the guest. Left alone they run at `SCHED_OTHER` and wander onto whatever core is free — stealing jitter from the relay even though the vCPUs are pinned. Pin them to the emulator cores (the `<emulatorpin>` set from step 10) and raise them to a low real-time priority:
+Now that the VM is running, its `vhost-net` kernel threads exist — they move the network traffic (including the GOOSE/Sampled-Values multicast) between host and guest, and they were created fresh at this start. The step 10 hook has already set the **process-bus** thread(s) to SCHED_FIFO 6; the station-bus thread keeps default scheduling (deliberate — step 10). Both run on the emulator cores via the cgroup. Check:
 
 ```bash
 qpid=$(pgrep -f 'guest=ssc600-01,')
-for tid in $(pgrep "vhost-$qpid"); do
-  sudo taskset -pc <emulator-cores> "$tid"   # e.g. 10-11
-  sudo chrt -rp 1 "$tid"                    # SCHED_RR 1 — the same policy the step-10 hook sets
-done
+ps -eLo tid,psr,cls,rtprio,pcpu,comm | awk -v c="vhost-$qpid" 'NR==1 || $6==c'
+# expect (TID order = XML interface order — station first, then process bus):
+#   station bus    TS  -     (default scheduling)
+#   process bus    FF  6     (set by the hook; the busy one once SV traffic flows)
+
+sudo tail -5 /var/log/qemu-vhost-hook.log    # the hook's own account of this start
 ```
 
-Because these threads are recreated every time the VM boots, ABB's `qemu` hook (`/etc/libvirt/hooks/qemu`, installed in step 10) does this on every VM start. Run the commands above manually only if you did not install the hook in step 10.
+If the hook is not installed, set the priority by hand — the process-bus thread is the later TID (XML order), and the busy one under SV traffic:
+
+```bash
+sudo chrt -f -p 6 "<pb-tid>"
+```
+
+The by-hand setting dies with the threads: after **any** VM restart or host reboot it must be redone before the relay carries protection traffic. It cannot run from the boot-time host setup — at boot the threads do not exist yet, and their TIDs change with every VM start. Only a VM-start mechanism can place them, which is what the step 10 hook is for; install it, and this page's check is all that remains.
 
 ## Watch it boot
 

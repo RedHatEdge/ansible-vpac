@@ -83,6 +83,10 @@ monitoring, and the storage stack. Leave it a real share — **at least 4 cores,
 larger part.** A host starved of housekeeping cores produces latency spikes that look like
 isolation failures.
 
+> Deployments running many parallel Sampled-Values streams may additionally give each
+> process-bus vhost-net thread **its own isolated core** — budget one extra isolated core per
+> process-bus NIC if you plan for that. Step 10's scaling section describes when and how.
+
 ### 3. Allocate from the top down
 
 Take the isolated block from the **high-numbered end** and leave the low numbers to the host.
@@ -178,7 +182,7 @@ partition is applied successfully, it is simply too small. Compute it for the pa
 
 ### 5. Write it down
 
-Fill this in and keep it beside you for steps 08, 09, 10 and 12 — all four must agree:
+Fill this in and keep it beside you for steps 08, 09, 10 and 12 — all four must agree. The step 10 hook's site values (`PB_NICS`, `SETUP_UNIT`) come from this sheet and step 09 too:
 
 ```
   My CPU: ____________________  cores N = ____  L3 = ____ MiB / ____ ways
