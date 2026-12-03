@@ -72,6 +72,15 @@ for irq in $(grep -E 'ens2f0|ens2f1' /proc/interrupts | cut -d: -f1); do   # you
 done
 systemctl is-active ssc600-startup.service   # active
 
+# 2b. Process-bus NIC coalescing must be fixed, not adaptive — read the WIRE,
+#     not the stored config (a VM start resets it; the step 10 hook re-applies):
+for nic in ens2f0 ens2f1; do   # your process-bus NICs
+  echo "== $nic"; ethtool -c $nic | grep -E 'Adaptive|^(rx|tx)-usecs:'
+done
+# every process-bus NIC: Adaptive RX: off  TX: off, rx-usecs: 40, tx-usecs: 40.
+# Adaptive back on means the hook did not run or its PB_COALESCE is empty while
+# no other carrier is set up: check the virtqemud journal for the hook's trace.
+
 # 3. The relay's vhost-net threads must be pinned (step 11), not on a vCPU core:
 qpid=$(pgrep -f 'guest=ssc600-01,')
 for tid in $(pgrep "vhost-$qpid"); do
