@@ -2,6 +2,10 @@
 
 This step configures the host as a real-time host. It boots the `kernel-rt` kernel, confirms the kernel command line (CPU isolation applied by tuned, hugepages from step 06), adjusts the RT throttle, fixes the CPU governor, and mounts the cache controller. After the final reboot, the host is ready for the relay.
 
+> **Every core number in this step comes from the layout you worked out in
+> [step 06](06-virtualization.md#plan-your-core-layout).** The values shown are for the guide's
+> 16-core example. Substitute yours — a different CPU produces different numbers.
+
 ## Boot the real-time kernel
 
 `kernel-rt` was installed in step 04. Make it the default and confirm tuned's RT profile is active:
