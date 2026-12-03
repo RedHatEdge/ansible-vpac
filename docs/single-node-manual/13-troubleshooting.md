@@ -182,6 +182,24 @@ systemctl cat ssc600-startup.service        # the drop-in values in effect
 
 **Fix:** correct the cause, then `sudo systemctl restart ssc600-startup.service` (no reboot needed, except for a kernel command-line change). A CPU without `cat_l3` cannot run ABB's cache partition.
 
+## Periodic SV packet-drop alarms on ALL merging units at once — host counters clean
+
+**Symptom:** the relay raises its SV-supervision WARNING/ALARM on **every subscribed stream in the same instant**, roughly periodically (often near-hourly), each episode a few seconds, then clear — while every host counter says nothing was lost: no macvtap drops, no NIC discards, no softnet squeeze.
+
+**Cause:** a scheduled job is probing the host's hardware. A firmware-metadata refresh (`fwupd-refresh.timer` → `fwupd.service`) reads device EEPROMs — the process-bus NIC's among them — and tools like `sos report`, `lshw` or `dmidecode` do the same on demand. The probe stalls the host's packet **delivery** for a few milliseconds without dropping anything; every stream shares that delivery path, so every merging unit alarms together. The frames arrive late, not never — which is why the counters stay clean and why the alarms latch red while the dashboard shows nothing active.
+
+**Diagnose:** correlate the relay's event log against the journal:
+
+```bash
+journalctl -u fwupd -u fwupd-refresh -u dnf-makecache --since -48h -o short-iso
+# line the start timestamps up against the relay's SVRECEIVE event times
+# (mind any clock offset between relay and host)
+```
+
+A start within seconds of each episode, repeatedly, is the trigger.
+
+**Fix:** the step 04 timer disable (both timers, disable not mask) — and the standing rule that hardware-probing tools run only in maintenance windows, never while the relay is in service. If episodes persist with the timers confirmed disabled and the journal quiet at episode times, the gap is arriving from upstream — look at the SV source and the switch path, not the host.
+
 ## Random spikes / stray multicast on a host installed "Server with GUI"
 
 **Cause:** the guide specifies a minimal/server install (step 02), but hosts installed with the **Server with GUI** environment carry a set of services that inject traffic and scheduling noise a protection host should not have. Observed on a field install: `avahi-daemon` holding the mDNS multicast group **on the relay's process-bus macvtap devices**, live IPv6 link-local stacks on the process-bus parent NICs (host-originated NDP/MLD multicast on the Sampled-Values LANs), `cups`/`cups-browsed`, `ModemManager`, `wpa_supplicant`, and a full GNOME console session — plus `tuned-ppd` reverting the tuned profile (its own entry above). The `dnf-makecache`/`fwupd-refresh` timers are **not** GUI-specific — they ship active on minimal installs too, which is why disabling them is a required step (step 04), not part of this entry's fix.
