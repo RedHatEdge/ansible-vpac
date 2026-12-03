@@ -184,7 +184,7 @@ systemctl cat ssc600-startup.service        # the drop-in values in effect
 
 ## Random spikes / stray multicast on a host installed "Server with GUI"
 
-**Cause:** the guide specifies a minimal/server install (step 02), but hosts installed with the **Server with GUI** environment carry a set of services that inject traffic and scheduling noise a protection host should not have. Observed on a field install: `avahi-daemon` holding the mDNS multicast group **on the relay's process-bus macvtap devices**, live IPv6 link-local stacks on the process-bus parent NICs (host-originated NDP/MLD multicast on the Sampled-Values LANs), `cups`/`cups-browsed`, `ModemManager`, `wpa_supplicant`, a full GNOME console session, and periodic `dnf-makecache`/`fwupd-refresh` timer jobs — plus `tuned-ppd` reverting the tuned profile (its own entry above).
+**Cause:** the guide specifies a minimal/server install (step 02), but hosts installed with the **Server with GUI** environment carry a set of services that inject traffic and scheduling noise a protection host should not have. Observed on a field install: `avahi-daemon` holding the mDNS multicast group **on the relay's process-bus macvtap devices**, live IPv6 link-local stacks on the process-bus parent NICs (host-originated NDP/MLD multicast on the Sampled-Values LANs), `cups`/`cups-browsed`, `ModemManager`, `wpa_supplicant`, and a full GNOME console session — plus `tuned-ppd` reverting the tuned profile (its own entry above). The `dnf-makecache`/`fwupd-refresh` timers are **not** GUI-specific — they ship active on minimal installs too, which is why disabling them is a required step (step 04), not part of this entry's fix.
 
 **Fix (in order; the structural fix is reinstalling minimal/server):**
 
@@ -193,8 +193,8 @@ systemctl cat ssc600-startup.service        # the drop-in values in effect
 sudo systemctl disable --now avahi-daemon.socket avahi-daemon.service \
   cups.socket cups.path cups.service cups-browsed ModemManager wpa_supplicant
 
-# Stop the periodic download jobs:
-sudo systemctl disable --now dnf-makecache.timer fwupd-refresh.timer
+# The periodic download timers are the required step 04 — verify it was done:
+systemctl is-enabled dnf-makecache.timer fwupd-refresh.timer   # disabled / disabled
 
 # Host IPv6 OFF on the process-bus parent NICs (no NDP/MLD on the SV LANs).
 # The guide's step 05 already sets this; GUI installs may have it enabled:

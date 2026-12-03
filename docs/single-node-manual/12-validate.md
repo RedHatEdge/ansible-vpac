@@ -63,6 +63,9 @@ These are the runtime sources that pass every static check above and still produ
 # 1. irqbalance must be inactive (it re-spreads IRQs onto isolated cores):
 systemctl is-active irqbalance        # inactive
 
+# 1b. The periodic maintenance timers must be disabled (step 04):
+systemctl is-enabled dnf-makecache.timer fwupd-refresh.timer   # disabled / disabled
+
 # 2. The process-bus NIC IRQs must be on the process-bus IRQ core(s) — ABB's
 #    setup service places them at boot (step 09, CPUMASK); a queue/ring change
 #    can re-spread them. "set" must be a CPUMASK core on every line, never an
