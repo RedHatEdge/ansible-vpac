@@ -62,15 +62,21 @@ Save as `~/ssc600-01.xml`:
          steal cycles from a vCPU. -->
     <emulatorpin cpuset='10-11'/>
 
-    <!-- The vCPUs run SCHED_FIFO at priority 50 — the SSC600 reference RT
-         priority. (The NovaTech Orion/VPR relay uses 40.) The emulator runs
-         FIFO 1: high enough to take precedence over ordinary host work (sshd,
-         chrony) but below the vCPU priority so it never preempts a vCPU. -->
+    <!-- The vCPUs run SCHED_FIFO at priority 50 so the relay's protection
+         computation outranks every per-core kernel thread (ksoftirqd and
+         ktimers at FIFO 2, rcuc at FIFO 4 under this tuned profile) and the
+         process-bus vhost-net thread (FIFO 6, set by the hook later in this
+         step). ABB ships this value in its reference XML, and it is standard
+         KVM-RT practice. (The NovaTech Orion/VPR relay uses 40.)
+         The emulator threads keep default scheduling — as in ABB's reference
+         XML, and deliberately so here: they do no latency-critical work, and
+         a fixed-priority emulator can starve whatever shares its cores
+         without limit, because RT throttling is off on this host
+         (kernel.sched_rt_runtime_us = -1, step 08). -->
     <vcpusched vcpus='0' scheduler='fifo' priority='50'/>
     <vcpusched vcpus='1' scheduler='fifo' priority='50'/>
     <vcpusched vcpus='2' scheduler='fifo' priority='50'/>
     <vcpusched vcpus='3' scheduler='fifo' priority='50'/>
-    <emulatorsched scheduler='fifo' priority='1'/>
   </cputune>
 
   <!-- Strict NUMA pinning: hugepages must come from the node the cores live
@@ -281,11 +287,24 @@ grep -E '<uuid>|<mac address' ~/ssc600-01.defined.xml
 ```
 
 
-## Install ABB's qemu hook
+## Install the qemu hook: persist the VM-start tunings
 
-ABB's `qemu.hook` (step 09) runs when the relay VM starts. It acts only on domains whose name contains `ssc600`. It waits for the VM's QEMU process, then moves the VM's vhost-net threads and its `kvm-pit` thread onto the cores of the QEMU process (the `<emulatorpin>` set) at real-time priority 1.
+A VM start is the moment host tuning gets undone: it recreates the macvtap (which can re-spread the NIC's IRQs), it **resets the parent NIC's interrupt coalescing** (step 05), and it creates brand-new vhost-net threads that carry no scheduling policy. The only mechanism that runs at exactly that moment is libvirt's qemu hook — so the hook owns everything that must be re-asserted per VM start:
 
-ABB's setup service (step 09) moves every kernel thread, `kvm-pit` included, to `NON_RT_CORES` each time it runs. When it runs after the VM has started (a restart of the service, or a boot in which the VM starts first), `kvm-pit` keeps priority 1 but ends on the housekeeping cores. On RHEL 10 the service leaves the vhost-net threads where the hook put them.
+1. **Restart the host setup service** (step 09) — re-pins the process-bus NIC IRQs.
+2. **Re-apply the fixed process-bus coalescing** — after everything else that could touch the NIC; the last writer wins.
+3. **Set the process-bus vhost-net thread(s) to SCHED_FIFO 6** — above the kernel's RCU threads, below the vCPUs (50). The thread does not exist until the VM runs and its TID changes at every start, so no boot-time mechanism can do this.
+
+The hook below is an extended replacement for ABB's shipped `qemu.hook` (step 09 table). Behavior differences from ABB's version, both deliberate: the station-bus vhost-net thread keeps **default scheduling** (it is not latency-critical, and it already runs on the emulator cores via the cgroup — only the process-bus thread needs real-time treatment), and `kvm-pit` placement is left to the setup service, which the hook restarts anyway. The hook **never kills the domain**: every failure is a logged WARNING and the VM keeps running — step 12 reads the results off the wire and the thread list. It logs each run to `/var/log/qemu-vhost-hook.log`.
+
+Site values in the hook, from your step 06 write-down sheet:
+
+| Variable | Meaning | Example | From |
+|---|---|---|---|
+| `PB_NICS` | Process-bus interfaces, by `<source dev>` name (PRP: both, space-separated) | `ens2f0` | Step 05 |
+| `PB_VHOST_PRIO` | SCHED_FIFO priority of the process-bus vhost-net thread(s): above the kernel's RCU threads, below the vCPUs (50) | `6` | — |
+| `PB_COALESCE` | Fixed interrupt moderation, re-applied every VM start. Empty = NICs left alone (site carries it in its setup service instead — one home per host) | `adaptive-rx off … tx-usecs 40` | Step 05 |
+| `SETUP_UNIT` | The host setup unit step 09 installed on THIS host | `ssc600-startup.service` | Step 09 |
 
 libvirt executes only the single script at `/etc/libvirt/hooks/qemu`, so installing this file replaces
 anything already at that path. If the host already carries a hook supplied with another workload, that
@@ -314,30 +333,116 @@ one file. There are two exceptions: a hook carrying the `#libvirt qemu hook scri
 header is ABB's hook from an earlier run of this step, and one carrying `# Managed by ansible-vpac`
 was written by the `virtualization` role. Replacing either is expected.
 
-Install ABB's hook with one change, `pidof -w`:
+Install the hook (`xmllint` is required — `sudo dnf install libxml2` if missing):
 
 ```bash
-sudo cp ~/ssc600-stage/virtual_products/qemu.hook /etc/libvirt/hooks/qemu
-sudo chmod +x /etc/libvirt/hooks/qemu
+sudo tee /etc/libvirt/hooks/qemu >/dev/null <<'HOOK'
+#!/bin/env bash
+#libvirt qemu hook script for ssc600
+# Extended replacement for the ABB-supplied hook. Re-applies, at every VM
+# start, the tunings a VM start resets or that cannot be set any earlier:
+#   1. restart the host setup service (NIC IRQ re-pin after macvtap creation)
+#   2. fixed process-bus coalescing (a VM start resets the parent NIC)
+#   3. process-bus vhost-net thread(s) -> SCHED_FIFO $PB_VHOST_PRIO
+# Never kills the domain: failures are logged WARNINGs, the VM keeps running
+# (step 12 validates the result). Log: /var/log/qemu-vhost-hook.log
+set -u
+exec >>/var/log/qemu-vhost-hook.log 2>&1
 
-# Find the vhost threads with pidof -w:
-sudo sed -i 's/pidof vhost-/pidof -w vhost-/' /etc/libvirt/hooks/qemu
-grep -n 'pidof' /etc/libvirt/hooks/qemu       # pidof -w vhost-$qemu_pid
+# ---- Site values (step 06 write-down sheet) ------------------------------
+PB_NICS="ens2f0"              # process-bus <source dev> list (PRP: "ens2f0 ens2f1")
+PB_VHOST_PRIO=6               # above rcuc/rcub (check: ps -eLo cls,rtprio,comm | grep -E 'rcu[bc]'), below vCPUs (50)
+PB_COALESCE="adaptive-rx off adaptive-tx off rx-usecs 40 tx-usecs 40"   # empty = leave the NICs alone
+SETUP_UNIT="ssc600-startup.service"   # the unit step 09 installed on THIS host
+# ---------------------------------------------------------------------------
+
+vm_name=${1:-}
+vm_action=${2:-}
+[[ $vm_name == *ssc600* && $vm_action == started ]] || exit 0
+echo "=== $(date -Is) ${vm_name} ${vm_action}"
+
+# libvirt passes the live domain XML on stdin. It is read from there because
+# a hook must never call virsh - that deadlocks libvirt.
+domxml=$(cat)
+
+# 1. Re-assert cache partition + NIC IRQ placement:
+systemctl restart "$SETUP_UNIT" \
+    || echo "WARNING: restart of $SETUP_UNIT failed - NIC IRQ placement not re-asserted"
+
+# 2. Fixed coalescing - last, after anything else that can touch the NIC:
+if [ -n "$PB_COALESCE" ]; then
+    for nic in $PB_NICS; do
+        ethtool -C "$nic" $PB_COALESCE || true
+        ethtool -c "$nic" | grep -q 'Adaptive RX: off' \
+            || echo "WARNING: coalescing not applied on $nic"
+    done
+fi
+
+# 3. Find QEMU, then the vhost-net threads.
+qemu_pid=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    qemu_pid=$(ps axo pid,command | grep '[q]emu-' | grep -- "$vm_name" | awk '{print $1; exit}')
+    [ -n "$qemu_pid" ] && break
+    sleep 1
+done
+if [ -z "$qemu_pid" ]; then
+    echo "WARNING: no qemu process found for $vm_name - vhost priority not set"
+    exit 0
+fi
+
+# QEMU creates one vhost-net thread per queue of each vhost-backed virtio
+# NIC, in XML interface order; sorted TID order = creation order. Build the
+# expected role list from the XML so the right thread gets the priority.
+xp() { xmllint --xpath "$1" - <<<"$domxml" 2>/dev/null; }
+expected=()
+n_if=$(xp 'count(/domain/devices/interface)'); n_if=${n_if:-0}
+for ((i = 1; i <= n_if; i++)); do
+    ifx="/domain/devices/interface[$i]"
+    [ "$(xp "string($ifx/model/@type)")" = virtio ] || continue   # no vhost thread otherwise
+    [ "$(xp "string($ifx/driver/@name)")" = qemu ] && continue    # userspace backend: no vhost thread
+    dev=$(xp "string($ifx/source/@dev)")
+    role=other
+    for nic in $PB_NICS; do [ "$dev" = "$nic" ] && role=pb; done
+    queues=$(xp "string($ifx/driver/@queues)"); queues=${queues:-1}
+    for ((q = 0; q < queues; q++)); do expected+=("$role:${dev:-station}"); done
+done
+
+mapfile -t vhost_tids < <(ps -eLo tid=,comm= | awk -v c="vhost-$qemu_pid" '$2 == c {print $1}' | sort -n)
+if [ ${#vhost_tids[@]} -ne ${#expected[@]} ]; then
+    echo "WARNING: expected ${#expected[@]} vhost threads, found ${#vhost_tids[@]} - touching none (fail closed)"
+    exit 0
+fi
+
+for i in "${!vhost_tids[@]}"; do
+    role=${expected[i]%%:*}; dev=${expected[i]#*:}
+    if [ "$role" = pb ]; then
+        chrt -f -p "$PB_VHOST_PRIO" "${vhost_tids[i]}" \
+            && echo "vhost ${vhost_tids[i]} ($dev) -> SCHED_FIFO $PB_VHOST_PRIO" \
+            || echo "WARNING: chrt failed on vhost ${vhost_tids[i]} ($dev)"
+    fi
+done
+exit 0
+HOOK
+sudo chmod +x /etc/libvirt/hooks/qemu
+sudo bash -n /etc/libvirt/hooks/qemu && echo HOOK-SYNTAX-OK
 
 # libvirt detects a newly added hook script when its daemon starts:
 sudo systemctl restart virtqemud
 ```
 
-> **Why `-w`.** vhost-net worker threads have no command line, and `pidof` skips such processes
-> unless given `-w`. Without it the hook finds no vhost threads, exits with an error after about
-> 10 seconds, and libvirt aborts the start: `Hook script execution failed ... unexpected exit
-> status 1`, with `no vhost-<pid> processes found` in the hook's output. On a running VM,
-> `pidof vhost-<qemu-pid>` prints nothing and `pidof -w vhost-<qemu-pid>` prints the threads.
-> This is the only change this guide makes to ABB's files.
->
-> `chrt -p 1` with no policy flag sets **SCHED_RR** at priority 1 — `chrt`'s default policy — so the
-> vhost and `kvm-pit` threads run RR 1, not FIFO. Step 11's manual fallback and step 12's check
-> match that. (The `ansible-vpac` `virtualization` role sets SCHED_FIFO 1 for the same threads; the
-> two paths differ in policy, not priority.)
+After the next VM start, read the hook's own account of what it did:
+
+```bash
+sudo tail -20 /var/log/qemu-vhost-hook.log
+```
+
+### Scaling up: a dedicated core per process-bus vhost-net thread
+
+Under many parallel Sampled-Values streams, the process-bus vhost-net thread can contend with the emulator threads for its core: a 30-stream test of that shared-core arrangement produced packet loss and late arrival, and the tested answer is to give **each process-bus vhost-net thread its own isolated core** and move the emulator threads off to the housekeeping cores. If step 12's checks are clean under your real traffic, you do not need this. If you deploy it:
+
+- **Budget one extra isolated core per process-bus NIC** in the step 06 layout (the vhost core, next to that NIC's IRQ core).
+- **`<emulatorpin>` must list the housekeeping cores PLUS the vhost core(s)** (e.g. `cpuset='0-9,11'`): libvirt applies it as the emulator cgroup's cpuset, the vhost-net threads live in that cgroup, and `taskset` can only move them onto cores inside it. Never run live `virsh emulatorpin` afterwards — it re-affines every thread and undoes the placement.
+- **Extend the hook**: give each entry in `PB_NICS` its core, `taskset -pc <core>` the PB thread before the `chrt`, and move every non-vCPU QEMU thread to the housekeeping cores (iterate `/proc/<qemu_pid>/task`, skip `CPU */KVM` and vhost threads).
+- **Verify under load** with step 12: the PB thread alone on its core, emulator threads on housekeeping, and the per-thread load check confirming which thread is which.
 
 Continue to [11 — Start and license](11-start-and-license.md).

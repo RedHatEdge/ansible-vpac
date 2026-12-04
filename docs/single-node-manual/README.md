@@ -50,7 +50,7 @@ From host tuning onward the procedure is identical on both paths; only how packa
 | 03 | [Register and enable repos](03-register-and-repos.md) | Subscription, repositories (connected + air-gapped) |
 | 04 | [Host baseline](04-host-baseline.md) | Hostname, packages, SELinux, firewall, base time sync |
 | 05 | [Networking](05-networking.md) | Auto-profile cleanup, station-bus bridge, process-bus reservation, dedicated PTP NIC, libvirt default network removed |
-| 06 | [Virtualization](06-virtualization.md) | libvirt/KVM, `vpac-rt-host` TuneD profile (real-time + 1 GiB hugepages), isolated CPUs |
+| 06 | [Virtualization](06-virtualization.md) | libvirt/KVM, **plan your core layout** (the first design decision — derive your own numbers here), `vpac-rt-host` TuneD profile (real-time + 1 GiB hugepages), isolated CPUs |
 | 07 | [Time synchronization (PTP)](07-time-sync-ptp.md) | ptp4l on the dedicated NIC, phc2sys, drop NTP |
 | 08 | [Real-time tuning](08-rt-tuning.md) | Kernel cmdline, scheduler, governor, L3 cache, disable jitter services, pin NIC IRQs, KVM module options |
 | 09 | [Prepare the SSC600 bundle](09-prepare-ssc600-bundle.md) | Extract the bundle; install and configure ABB's host files (PTP status, real-time setup service) |
@@ -65,4 +65,4 @@ Work through the steps in order. Real-time tuning depends on the kernel and isol
 
 - Commands are run as a normal user with `sudo`, or as `root` where noted.
 - Placeholders are written as `<this>` — replace them with site values.
-- Example interface names (`ens1f0`), IP ranges (`10.0.0.0/24`), and core numbers are illustrative. Derive site-specific values from the hardware (the prerequisites step describes how).
+- Example interface names (`ens1f0`), IP ranges (`10.0.0.0/24`), and core numbers are illustrative. Derive site-specific values from the hardware: step 06 ("Plan your core layout") walks the derivation, and its write-down sheet is what steps 08, 09, 10 and 12 reuse.

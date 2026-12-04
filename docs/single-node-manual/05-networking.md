@@ -178,6 +178,19 @@ The VM's XML (step 10) attaches to this NIC by name with a macvtap interface in 
 >
 > In the 5-NIC PRP layout the port this guide used for PTP (`ens2f1`) becomes process bus B, and **PTP moves to a fifth port** (e.g. `ens3f0`, profile `eth-ptp-ens3f0`) — substitute accordingly below and in step 07. Each PRP LAN must be its own physical port on its own switch.
 
+### Interrupt coalescing on the process-bus NIC — where it must NOT be set
+
+The relay needs **fixed interrupt moderation** on every process-bus NIC (adaptive off, rx/tx-usecs 40): the driver's adaptive default retunes the interrupt rate with load, so interrupt timing shifts exactly when process-bus traffic peaks, while fixed values keep SV latency bounded and predictable.
+
+But the setting is **not** configured in this step, because the last writer wins and **starting the VM resets the parent NIC's coalescing**. Anything applied at boot or at profile activation — including NetworkManager's `ethtool.coalesce-*` profile properties, which apply only at activation — is silently reverted when the macvtap VM starts, and the boot order is always network-first, VM-second. An nmcli-only carrier therefore loses on every boot while looking correct in every config read.
+
+The setting belongs to a writer that runs **after** the VM has started. Two valid homes:
+
+- **This guide's path: the step 10 qemu hook** (`PB_COALESCE`), which re-applies the values at every VM start.
+- The host setup service carrying the values and the hook's service-restart line re-asserting them after VM start — equivalent, suited to sites keeping several NIC settings together. On this guide's path that means a systemd drop-in (`ExecStartPost=`), keeping ABB's files as shipped (step 09).
+
+Pick **exactly one home per host**, never both. Step 12 reads the result off the wire — trust that read, not the stored configuration.
+
 ## PTP NIC — dedicated, nothing else
 
 The PTP NIC runs **only** `ptp4l`: no bridge, no macvtap, no other traffic. If another process consumes its inbound frames, the host clock will not lock.

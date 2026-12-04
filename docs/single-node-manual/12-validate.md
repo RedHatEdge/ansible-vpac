@@ -72,12 +72,23 @@ for irq in $(grep -E 'ens2f0|ens2f1' /proc/interrupts | cut -d: -f1); do   # you
 done
 systemctl is-active ssc600-startup.service   # active
 
-# 3. The relay's vhost-net threads must be pinned (step 11), not on a vCPU core:
-qpid=$(pgrep -f 'guest=ssc600-01,')
-for tid in $(pgrep "vhost-$qpid"); do
-  echo "vhost $tid -> $(taskset -pc "$tid" | grep -o '[0-9,-]*$') $(chrt -p "$tid" | tail -1)"
+# 2b. Process-bus NIC coalescing must be fixed, not adaptive — read the WIRE,
+#     not the stored config (a VM start resets it; the step 10 hook re-applies):
+for nic in ens2f0 ens2f1; do   # your process-bus NICs
+  echo "== $nic"; ethtool -c $nic | grep -E 'Adaptive|^(rx|tx)-usecs:'
 done
-# expect: each on the emulator cores, SCHED_RR priority 1 (set by the step-10 hook)
+# every process-bus NIC: Adaptive RX: off  TX: off, rx-usecs: 40, tx-usecs: 40.
+# Adaptive back on means the hook did not run or its PB_COALESCE is empty while
+# no other carrier is set up: check the virtqemud journal for the hook's trace.
+
+# 3. The process-bus vhost-net thread must run SCHED_FIFO 6 (step 10 hook),
+#    on the emulator cores — never on a vCPU core. Station bus: default
+#    scheduling is expected (deliberate, step 10):
+qpid=$(pgrep -f 'guest=ssc600-01,')
+ps -eLo tid,psr,cls,rtprio,pcpu,comm | awk -v c="vhost-$qpid" 'NR==1 || $6==c'
+# expect: process-bus thread FF 6 (the busy one under SV traffic); station TS.
+# The kernel's RCU threads must stay BELOW the vhost priority:
+ps -eLo cls,rtprio,comm | grep -E 'rcu[bc]' | sort -u    # FF, rtprio < 6 (profile-dependent — check, don't assume)
 
 # 4. The RDMA driver must not be bound — while it is, NIC channel changes are
 #    silently refused (step 08):
@@ -160,13 +171,18 @@ absolute number meaningless (step 10, "If the process-bus interfaces show RX err
 
 Confirmation of the GOOSE/SV path is performed from the protection side (PCM600 or the relay's diagnostics showing receipt of subscribed GOOSE and Sampled Values) rather than from RHEL; the frames do not surface to the host by design.
 
+## Platform health seen from the relay
+
+On an HIL bench, the relay itself is the last word on platform health: the acceptance signal is its **SV-supervision alarm points staying inactive** — on the SSC600, the "SV Packet Drop occurred" ALARM/Warning pair in the general alarm list, plus the per-bay SV packet-loss alarms. Two reading rules: these points **latch** (a red indicator holds until reset — judge by the event log, not the LED), and protection START/OPERATE events during HIL runs are the test model's simulated faults — expected, not platform trouble.
+
 ## Completion criteria
 
 The deployment is complete when:
 
 - `uname -r` is the RT kernel and the cores are isolated
 - `cyclictest` Max is under ~100 µs **sustained while the VM runs and traffic flows** (not just an idle snapshot)
-- `irqbalance` is inactive, no process-bus NIC IRQ is on an isolated core, and the vhost-net threads are pinned off the vCPU cores
+- `irqbalance` is inactive, the periodic maintenance timers are disabled (step 04), and no process-bus NIC IRQ is on an isolated core
+- the process-bus vhost-net thread runs SCHED_FIFO 6 off the vCPU cores, and the process-bus NIC reads fixed coalescing **off the wire** (step 10 hook, both)
 - hugepages are reserved and the guest's are locked, no swap
 - PTP is `SLAVE`, sub-microsecond, not alternating
 - the VM is running, autostarting, pinned, with every RT XML invariant live
