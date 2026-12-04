@@ -47,6 +47,22 @@ Purpose of the less obvious packages:
 - **`realtime-tests`** — provides `cyclictest` for validation in step 12 (in AppStream; this is the RHEL 9/10 successor to the older `rt-tests` package, which no longer exists).
 - **`cockpit` / `cockpit-machines`** — provides the RHEL Web Console incl. VM management
 
+## Disable the periodic maintenance timers
+
+A fresh install — minimal installs included — ships two background timers that have no place on a protection host. `fwupd-refresh.timer` triggers a scheduled firmware-metadata refresh that probes the host's hardware (reading NIC firmware/EEPROM among others), and a probe of that kind can stall the host's packet delivery long enough for the relay's Sampled Values supervision to alarm. `dnf-makecache.timer` is a periodic repository-metadata download, background load a protection host should not carry.
+
+Disable both — do **not** mask them: `fwupdmgr` and `dnf makecache` stay available to run deliberately in a maintenance window; only the timers go.
+
+```bash
+sudo systemctl disable --now dnf-makecache.timer fwupd-refresh.timer
+
+# Confirm both: disabled, inactive
+systemctl is-enabled dnf-makecache.timer fwupd-refresh.timer
+systemctl is-active  dnf-makecache.timer fwupd-refresh.timer
+```
+
+The same reasoning applies to anything that probes hardware on a schedule or on demand — `fwupdmgr refresh`, `sos report`, `lshw`, `dmidecode`: run them only in a maintenance window, never while the relay is in service. Step 13's journal-correlation check attributes such events after the fact.
+
 ## SELinux
 
 This guide runs the host with SELinux disabled. Enforcing mode is the target posture for production protection hosts; the procedure to return to it is at the end of this section.
