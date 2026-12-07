@@ -107,7 +107,7 @@ The values in ABB's unit are for ABB's reference host. Set this host's values in
 
 | Variable | Meaning | Format | 16-core example | From |
 |---|---|---|---|---|
-| `NON_RT_CORES` | Housekeeping cores | Hex CPU mask, no `0x` | `3ff` (cores 0–9) | Step 06 |
+| `NON_RT_CORES` | Housekeeping cores | Hex CPU mask, no `0x` | `ff` (cores 0–7) | Step 06 |
 | `RT_CORES` | Cores in the relay's cache class | Core list | `13-15` | Step 06 |
 | `RT_CACHE` | The relay's L3 ways | Hex way mask | `0x700` (22 MiB / 11-way) | Step 06 cache table |
 | `NON_RT_CACHE` | L3 ways for everything else | Hex way mask | `0x0ff` (22 MiB / 11-way) | The ways `RT_CACHE` leaves |
@@ -129,7 +129,7 @@ After=sys-fs-resctrl.mount
 Requires=sys-fs-resctrl.mount
 
 [Service]
-Environment=NON_RT_CORES=3ff
+Environment=NON_RT_CORES=ff
 Environment=RT_CORES=13-15
 Environment=RT_CACHE=0x700
 Environment=NON_RT_CACHE=0x0ff
