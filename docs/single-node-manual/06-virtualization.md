@@ -113,11 +113,11 @@ Worked on two different parts, to show the indices are *not* portable:
 |---|---|---|
 | Total cores (N) | 16 | 24 |
 | Housekeeping | **0–7** | **0–11** |
-| Isolated block | **8–15** | **18–23** |
+| Isolated block | **8–15** | **16–23** |
 | &nbsp;&nbsp;emulator + iothread | 11, or 10–11 for PRP | 19, or 18–19 for PRP |
 | &nbsp;&nbsp;relay vCPUs 0–3 | 12, 13, 14, 15 | 20, 21, 22, 23 |
 | &nbsp;&nbsp;RT cache class (`RT_CORES`) | **13–15** | **21–23** |
-| Process-bus IRQ core(s) | 9, also just 9 for PRP | 11, also just 11 for PRP |
+| Process-bus IRQ core(s) | 9, also just 9 for PRP | 16, also just 16 for PRP |
 
 > **`RT_CORES` is the vCPUs *minus vCPU 0*.** The relay's first vCPU runs its OS and WebHMI; giving
 > it the protected cache partition lets that activity evict the protection cores' cache lines. On
