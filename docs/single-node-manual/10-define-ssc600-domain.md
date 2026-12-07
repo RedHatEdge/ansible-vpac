@@ -14,7 +14,7 @@ This is the **single-node** domain: a **local file-backed disk** (no Ceph RBD), 
 | Placeholder in the XML | Replace with | Must match |
 |---|---|---|
 | vCPU pins `12`,`13`,`14`,`15` | The VM's isolated cores | Step 06 `isolated_cores` / step 09 `RT_CORES` |
-| emulator pin `10-11` | Two isolated housekeeping-adjacent cores | Inside the `isolated_cores` set |
+| emulator pin `0-7,11` | Range of housekeeping cores and one isolated core per process bus NIC | Inside the `isolated_cores` set |
 | `memory` `8` | Guest RAM in GiB | A whole number of 1 GiB hugepages reserved in step 06/08 |
 | disk `source file` | Where the image was placed (step 09) | The actual path |
 | `source network='net-station'` | The libvirt network name | Step 05 |
@@ -60,7 +60,7 @@ Save as `~/ssc600-01.xml`:
 
     <!-- QEMU's emulator threads run on separate isolated cores so they never
          steal cycles from a vCPU. -->
-    <emulatorpin cpuset='10-11'/>
+    <emulatorpin cpuset='0-7,11'/>
 
     <!-- The vCPUs run SCHED_FIFO at priority 50 so the relay's protection
          computation outranks every per-core kernel thread (ksoftirqd and
@@ -293,7 +293,7 @@ A VM start is the moment host tuning gets undone: it recreates the macvtap (whic
 
 1. **Restart the host setup service** (step 09) — re-pins the process-bus NIC IRQs.
 2. **Re-apply the fixed process-bus coalescing** — after everything else that could touch the NIC; the last writer wins.
-3. **Set the process-bus vhost-net thread(s) to SCHED_FIFO 6** — above the kernel's RCU threads, below the vCPUs (50). The thread does not exist until the VM runs and its TID changes at every start, so no boot-time mechanism can do this.
+3. **Set the process-bus vhost-net thread(s) to SCHED_FIFO 6** — on an isolated core, above the kernel's RCU threads. The thread does not exist until the VM runs and its TID changes at every start, so no boot-time mechanism can do this.
 
 The hook below is an extended replacement for ABB's shipped `qemu.hook` (step 09 table). Behavior differences from ABB's version, both deliberate: the station-bus vhost-net thread keeps **default scheduling** (it is not latency-critical, and it already runs on the emulator cores via the cgroup — only the process-bus thread needs real-time treatment), and `kvm-pit` placement is left to the setup service, which the hook restarts anyway. The hook **never kills the domain**: every failure is a logged WARNING and the VM keeps running — step 12 reads the results off the wire and the thread list. It logs each run to `/var/log/qemu-vhost-hook.log`.
 
@@ -301,10 +301,11 @@ Site values in the hook, from your step 06 write-down sheet:
 
 | Variable | Meaning | Example | From |
 |---|---|---|---|
-| `PB_NICS` | Process-bus interfaces, by `<source dev>` name (PRP: both, space-separated) | `ens2f0` | Step 05 |
-| `PB_VHOST_PRIO` | SCHED_FIFO priority of the process-bus vhost-net thread(s): above the kernel's RCU threads, below the vCPUs (50) | `6` | — |
+| `PB_VHOST_MAP` | Process-bus macvtap source devs, as "<dev>" or "<dev>:<isolated core>" | `ens2f0:11` | Step 05 |
+| `PB_VHOST_PRIO` | SCHED_FIFO priority of the process-bus vhost-net thread(s): above the kernel's RCU threads | `6` | — |
 | `PB_COALESCE` | Fixed interrupt moderation, re-applied every VM start. Empty = NICs left alone (site carries it in its setup service instead — one home per host) | `adaptive-rx off … tx-usecs 40` | Step 05 |
-| `SETUP_UNIT` | The host setup unit step 09 installed on THIS host | `ssc600-startup.service` | Step 09 |
+| `SETUP_SERVICE` | The host setup unit step 09 installed on THIS host | `ssc600-startup.service` | Step 09 |
+| `HK_CPUS` | Housekeeping cores for emulator threads, non-process-bus vhost-net threads and kvm-pit | `0-7` | Step 06 |
 
 libvirt executes only the single script at `/etc/libvirt/hooks/qemu`, so installing this file replaces
 anything already at that path. If the host already carries a hook supplied with another workload, that
@@ -338,89 +339,252 @@ Install the hook (`xmllint` is required — `sudo dnf install libxml2` if missin
 ```bash
 sudo tee /etc/libvirt/hooks/qemu >/dev/null <<'HOOK'
 #!/bin/env bash
-#libvirt qemu hook script for ssc600
-# Extended replacement for the ABB-supplied hook. Re-applies, at every VM
-# start, the tunings a VM start resets or that cannot be set any earlier:
-#   1. restart the host setup service (NIC IRQ re-pin after macvtap creation)
-#   2. fixed process-bus coalescing (a VM start resets the parent NIC)
-#   3. process-bus vhost-net thread(s) -> SCHED_FIFO $PB_VHOST_PRIO
-# Never kills the domain: failures are logged WARNINGs, the VM keeps running
-# (step 12 validates the result). Log: /var/log/qemu-vhost-hook.log
-set -u
-exec >>/var/log/qemu-vhost-hook.log 2>&1
+# libvirt qemu hook for ssc600 (/etc/libvirt/hooks/qemu).
+# Enhances the ABB provided hook with per-NIC vhost placement on isolated cores and NIC coalescing settings.
+#
+# At every 'started' of an ssc600 domain (VM), in this order:
+#   1. [optional] restart vpac-ssc600-setup.service: re-assert the cache
+#      partition + NIC IRQ affinity that the macvtap (re)creation can undo.
+#   2. Re-apply fixed coalescing on the process-bus NICs. The VM's macvtap
+#      setup RESETS it after NetworkManager has applied the profile, so this
+#      hook must be the last
+#      writer. The NM profile still declares the same values.
+#   3. Process-bus vhost-net thread(s): SCHED_FIFO $PB_VHOST_PRIO.
+#   4. [optional] Placement: each process-bus vhost-net thread on its own
+#      isolated core; emulator threads, other vhost-net threads and kvm-pit on
+#      HK_CPUS (vhost/kvm-pit at SCHED_RR 1, as ABB ships it).
+#      Needs <emulatorpin> = HK_CPUS + all PB_VHOST_MAP cores: libvirt
+#      enforces it as the emulator cgroup's cpuset, the vhost-net threads live
+#      in that cgroup, and taskset cannot move them outside it. The hook checks
+#      this and skips placement (WARN) if the domain XML doesn't match.
+#
+# By default this hook NEVER exits non-zero: a failed 'started' hook makes
+# libvirt stop the just-started domain, and the box is remote. Problems are
+# logged and the affected stage is skipped; verify by read-back. Log output
+# (set -x trace, WARNs) goes to stdout/stderr, which libvirt
+# captures: journalctl -u libvirtd -u virtqemud.
+# STRICT=1 turns every problem into a refused VM start instead.
 
-# ---- Site values (step 06 write-down sheet) ------------------------------
-PB_NICS="ens2f0"              # process-bus <source dev> list (PRP: "ens2f0 ens2f1")
-PB_VHOST_PRIO=6               # above rcuc/rcub (check: ps -eLo cls,rtprio,comm | grep -E 'rcu[bc]'), below vCPUs (50)
-PB_COALESCE="adaptive-rx off adaptive-tx off rx-usecs 40 tx-usecs 40"   # empty = leave the NICs alone
-SETUP_UNIT="ssc600-startup.service"   # the unit step 09 installed on THIS host
-# ---------------------------------------------------------------------------
+# ---- Site layout - keep in agreement with <emulatorpin> and isolated_cores ----
+# Process-bus macvtap source devs, as "<dev>" or "<dev>:<isolated core>".
+# The cores are only used when PLACE_THREADS=1. One entry per process-bus NIC
+# (two for PRP, e.g. "ens1f0np0:10 ens1f1np1:11"). With virtio multiqueue
+# (queues=N) give that NIC N comma-separated cores, e.g. "ens1f0np0:10,11".
+PB_VHOST_MAP="ens2f0:11"
+# SCHED_FIFO priority of the process-bus vhost-net threads: above the kernel RCU
+# threads (rcuc/rcub: FIFO 4 from tuned RHEL, rcutree.kthread_prio).
+PB_VHOST_PRIO=6
+# Fixed coalescing for the process-bus NICs ("" = leave coalescing alone).
+PB_COALESCE="adaptive-rx off adaptive-tx off rx-usecs 40 tx-usecs 40"
+# 1 = do stage 4 (placement), 0 = leave all CPU affinities as libvirt set them.
+PLACE_THREADS=1
+# Housekeeping cores for emulator threads, non-process-bus vhost-net threads and
+# kvm-pit (the process-bus IRQ and vhost-net cores are isolated, not listed here).
+HK_CPUS="0-7"
+# Service re-run at VM start ("" = no restart).
+SETUP_SERVICE="ssc600-setup.service"
+# 0 = fail open (log WARN, skip the stage), 1 = refuse the VM start on any problem.
+STRICT=0
+# -------------------------------------------------------------------------------
 
-vm_name=${1:-}
-vm_action=${2:-}
-[[ $vm_name == *ssc600* && $vm_action == started ]] || exit 0
-echo "=== $(date -Is) ${vm_name} ${vm_action}"
+set -x
 
-# libvirt passes the live domain XML on stdin. It is read from there because
-# a hook must never call virsh - that deadlocks libvirt.
+vm_name=$1
+vm_action=$2
+[ "$vm_action" = started ] || exit 0
+[[ $vm_name == *ssc600* ]] || exit 0
+
+echo "qemu hook: name=$vm_name action=$vm_action"
+
+# libvirt passes the live domain XML on stdin (a hook must never call virsh,
+# that deadlocks libvirt).
 domxml=$(cat)
+xp() { xmllint --xpath "$1" - <<<"$domxml" 2>/dev/null; }
 
-# 1. Re-assert cache partition + NIC IRQ placement:
-systemctl restart "$SETUP_UNIT" \
-    || echo "WARNING: restart of $SETUP_UNIT failed - NIC IRQ placement not re-asserted"
+place_ok=$PLACE_THREADS   # cleared when a placement precondition fails
+threads_ok=1              # cleared when threads can't be matched to NICs
 
-# 2. Fixed coalescing - last, after anything else that can touch the NIC:
+# problem <scope> <message>: scope place|threads disables that stage, info only logs.
+problem() {
+    local scope=$1; shift
+    echo "WARN: $*"
+    if [ "$STRICT" = 1 ]; then echo "STRICT=1: refusing the domain start"; exit 1; fi
+    case $scope in
+        place)   [ "$place_ok" = 1 ] && echo "WARN: -> skipping thread placement"; place_ok=0 ;;
+        threads) echo "WARN: -> not touching any vhost thread"; threads_ok=0 ;;
+    esac
+}
+
+# Expand a libvirt cpuset ("0-7,10-11,^3") into " 0 1 2 ... ".
+expand_cpus() {
+    local out=" " part a b c neg
+    local -a parts
+    IFS=, read -ra parts <<<"$1"
+    for part in "${parts[@]}"; do
+        neg=0
+        if [[ $part == ^* ]]; then neg=1; part=${part#^}; fi
+        a=${part%-*}; b=${part#*-}
+        for ((c = a; c <= b; c++)); do
+            if [ $neg = 1 ]; then out=${out/ $c / }
+            elif [[ $out != *" $c "* ]]; then out+="$c "
+            fi
+        done
+    done
+    echo "$out"
+}
+
+# Parse PB_VHOST_MAP.
+declare -A pb_cores_of
+pb_devs=()
+all_pb_cores=" "
+for entry in $PB_VHOST_MAP; do
+    d=${entry%%:*}
+    pb_devs+=("$d")
+    if [[ $entry == *:* ]]; then pb_cores_of[$d]=${entry#*:}; else pb_cores_of[$d]=""; fi
+    IFS=, read -ra cores <<<"${pb_cores_of[$d]}"
+    for c in "${cores[@]}"; do
+        if [ "$PLACE_THREADS" = 1 ] && [[ $all_pb_cores == *" $c "* ]]; then
+            problem place "PB_VHOST_MAP: core $c assigned twice"
+        fi
+        all_pb_cores+="$c "
+    done
+done
+
+# ---- Stage 1: re-assert cache partition + NIC IRQ affinity -------------------
+if [ -n "$SETUP_SERVICE" ]; then
+    systemctl restart "$SETUP_SERVICE" || problem info "restart of $SETUP_SERVICE failed"
+fi
+
+# ---- Stage 2: process-bus coalescing (after the macvtap reset and stage 1) ---
+# "|| true" tolerates ethtool's benign exit code when the values already match;
+# the read-back is the real check.
 if [ -n "$PB_COALESCE" ]; then
-    for nic in $PB_NICS; do
-        ethtool -C "$nic" $PB_COALESCE || true
-        ethtool -c "$nic" | grep -q 'Adaptive RX: off' \
-            || echo "WARNING: coalescing not applied on $nic"
+    for pb in "${pb_devs[@]}"; do
+        ethtool -C "$pb" $PB_COALESCE || true
+        ethtool -c "$pb" | grep -q 'Adaptive RX: off' \
+            || problem info "coalescing did not apply on $pb"
     done
 fi
 
-# 3. Find QEMU, then the vhost-net threads.
+# ---- Find the qemu PID (up to 10 s) -------------------------------------------
 qemu_pid=""
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    qemu_pid=$(ps axo pid,command | grep '[q]emu-' | grep -- "$vm_name" | awk '{print $1; exit}')
+for _ in $(seq 10); do
+    qemu_pid=$(ps axo pid,command | grep [q]emu- | grep "$vm_name" | awk '{print $1}')
     [ -n "$qemu_pid" ] && break
     sleep 1
 done
 if [ -z "$qemu_pid" ]; then
-    echo "WARNING: no qemu process found for $vm_name - vhost priority not set"
+    problem threads "no qemu process found"
     exit 0
 fi
 
-# QEMU creates one vhost-net thread per queue of each vhost-backed virtio
-# NIC, in XML interface order; sorted TID order = creation order. Build the
-# expected role list from the XML so the right thread gets the priority.
-xp() { xmllint --xpath "$1" - <<<"$domxml" 2>/dev/null; }
+# ---- Expected vhost threads, in XML interface order (one per queue) ----------
+# QEMU creates vhost threads in -netdev order = libvirt XML order = TID order.
+# Entry format "<role>:<cpus>:<dev>", role pb = process bus, hk = other.
 expected=()
-n_if=$(xp 'count(/domain/devices/interface)'); n_if=${n_if:-0}
+matched=" "
+n_if=$(xp 'count(/domain/devices/interface)')
 for ((i = 1; i <= n_if; i++)); do
     ifx="/domain/devices/interface[$i]"
-    [ "$(xp "string($ifx/model/@type)")" = virtio ] || continue   # no vhost thread otherwise
-    [ "$(xp "string($ifx/driver/@name)")" = qemu ] && continue    # userspace backend: no vhost thread
+    iftype=$(xp "string($ifx/@type)")
     dev=$(xp "string($ifx/source/@dev)")
-    role=other
-    for nic in $PB_NICS; do [ "$dev" = "$nic" ] && role=pb; done
+    is_pb=0
+    for pb in "${pb_devs[@]}"; do [ "$dev" = "$pb" ] && is_pb=1; done
+    if [ $is_pb = 1 ] && [ "$iftype" != direct ]; then
+        problem info "$dev is in PB_VHOST_MAP but its interface is type='$iftype', not a macvtap"
+    fi
+    # only virtio NICs on the in-kernel vhost backend get a vhost thread
+    if [ "$(xp "string($ifx/model/@type)")" != virtio ] \
+       || [ "$(xp "string($ifx/driver/@name)")" = qemu ] \
+       || [ "$iftype" = vhostuser ]; then
+        [ $is_pb = 1 ] && problem info "process-bus interface $dev has no vhost-net backend"
+        continue
+    fi
     queues=$(xp "string($ifx/driver/@queues)"); queues=${queues:-1}
-    for ((q = 0; q < queues; q++)); do expected+=("$role:${dev:-station}"); done
+    if [ $is_pb = 0 ]; then
+        for ((q = 0; q < queues; q++)); do expected+=("hk:$HK_CPUS:${dev:-$iftype}"); done
+        continue
+    fi
+    matched+="$dev "
+    IFS=, read -ra pb_cores <<<"${pb_cores_of[$dev]}"
+    if [ "$place_ok" = 1 ] && [ ${#pb_cores[@]} -lt "$queues" ]; then
+        problem place "$dev has $queues queue(s) but PB_VHOST_MAP gives it ${#pb_cores[@]} core(s)"
+    fi
+    for ((q = 0; q < queues; q++)); do expected+=("pb:${pb_cores[q]}:$dev"); done
+done
+for pb in "${pb_devs[@]}"; do
+    [[ $matched == *" $pb "* ]] || problem info "PB_VHOST_MAP lists $pb but the domain has no vhost-backed macvtap on it"
 done
 
-mapfile -t vhost_tids < <(ps -eLo tid=,comm= | awk -v c="vhost-$qemu_pid" '$2 == c {print $1}' | sort -n)
-if [ ${#vhost_tids[@]} -ne ${#expected[@]} ]; then
-    echo "WARNING: expected ${#expected[@]} vhost threads, found ${#vhost_tids[@]} - touching none (fail closed)"
-    exit 0
+# Placement precondition: HK_CPUS and every process-bus core inside <emulatorpin>.
+if [ "$place_ok" = 1 ]; then
+    epin=$(xp 'string(/domain/cputune/emulatorpin/@cpuset)')
+    if [ -n "$epin" ]; then
+        allowed=$(expand_cpus "$epin")
+        for c in $(expand_cpus "$HK_CPUS") $all_pb_cores; do
+            if [[ $allowed != *" $c "* ]]; then
+                problem place "core $c (HK_CPUS/PB_VHOST_MAP) is not in <emulatorpin cpuset='$epin'>"
+                break
+            fi
+        done
+    fi
 fi
 
+# ---- Wait for the vhost threads (up to 10 s), then match the count exactly ----
+# Depending on the kernel they are kthreads or QEMU threads; ps -eL lists both.
+for _ in $(seq 10); do
+    mapfile -t vhost_tids < <(ps -eLo tid=,comm= \
+        | awk -v c="vhost-$qemu_pid" '$2 == c {print $1}' | sort -n)
+    [ ${#vhost_tids[@]} -ge ${#expected[@]} ] && break
+    sleep 1
+done
+if [ ${#vhost_tids[@]} -ne ${#expected[@]} ]; then
+    problem threads "expected ${#expected[@]} vhost-$qemu_pid threads, found ${#vhost_tids[@]}"
+fi
+[ "$threads_ok" = 1 ] || exit 0
+echo "qemu $qemu_pid, vhost ${vhost_tids[*]}"
+
+# ---- Stage 4a: emulator threads -> housekeeping -------------------------------
+# vCPU threads keep libvirt's <vcpupin>; vhost threads are placed below. Threads
+# QEMU creates later inherit the housekeeping affinity from their creator.
+if [ "$place_ok" = 1 ]; then
+    for task in /proc/$qemu_pid/task/*; do
+        tid=${task##*/}
+        comm=$(cat "$task/comm" 2>/dev/null) || continue    # thread exited
+        case $comm in
+            CPU\ */KVM|"vhost-$qemu_pid") ;;
+            *) taskset -pc "$HK_CPUS" "$tid" || [ ! -d "$task" ] \
+                   || problem info "taskset $HK_CPUS failed on emulator TID $tid ($comm)" ;;
+        esac
+    done
+fi
+
+# ---- Stage 3 + 4b: vhost threads ---------------------------------------------
+# Process bus: SCHED_FIFO $PB_VHOST_PRIO (+ own isolated core if placing).
+# Others: untouched, or HK_CPUS + SCHED_RR 1 if placing.
 for i in "${!vhost_tids[@]}"; do
-    role=${expected[i]%%:*}; dev=${expected[i]#*:}
+    tid=${vhost_tids[i]}
+    IFS=: read -r role cpus dev <<<"${expected[i]}"
+    echo "vhost $tid ($dev) -> $role, cpus $([ "$place_ok" = 1 ] && echo "$cpus" || echo unchanged)"
+    if [ "$place_ok" = 1 ]; then
+        taskset -pc "$cpus" "$tid" || problem info "taskset $cpus failed on vhost TID $tid ($dev)"
+    fi
     if [ "$role" = pb ]; then
-        chrt -f -p "$PB_VHOST_PRIO" "${vhost_tids[i]}" \
-            && echo "vhost ${vhost_tids[i]} ($dev) -> SCHED_FIFO $PB_VHOST_PRIO" \
-            || echo "WARNING: chrt failed on vhost ${vhost_tids[i]} ($dev)"
+        chrt -f -p "$PB_VHOST_PRIO" "$tid" || problem info "chrt failed on vhost TID $tid ($dev)"
+    elif [ "$place_ok" = 1 ]; then
+        chrt -r -p 1 "$tid" || problem info "chrt failed on vhost TID $tid ($dev)"
     fi
 done
+
+# ---- Stage 4c: kvm-pit -> housekeeping, SCHED_RR 1 ----------------------
+if [ "$place_ok" = 1 ]; then
+    for kppid in $(pgrep "kvm-pit/$qemu_pid"); do
+        taskset -pc "$HK_CPUS" "$kppid" && chrt -r -p 1 "$kppid" \
+            || problem info "placing kvm-pit $kppid failed"
+    done
+fi
+
+echo "qemu hook done (placement: $([ "$place_ok" = 1 ] && echo yes || echo no))"
 exit 0
 HOOK
 sudo chmod +x /etc/libvirt/hooks/qemu
@@ -441,7 +605,7 @@ sudo tail -20 /var/log/qemu-vhost-hook.log
 Under many parallel Sampled-Values streams, the process-bus vhost-net thread can contend with the emulator threads for its core: a 30-stream test of that shared-core arrangement produced packet loss and late arrival, and the tested answer is to give **each process-bus vhost-net thread its own isolated core** and move the emulator threads off to the housekeeping cores. If step 12's checks are clean under your real traffic, you do not need this. If you deploy it:
 
 - **Budget one extra isolated core per process-bus NIC** in the step 06 layout (the vhost core, next to that NIC's IRQ core).
-- **`<emulatorpin>` must list the housekeeping cores PLUS the vhost core(s)** (e.g. `cpuset='0-9,11'`): libvirt applies it as the emulator cgroup's cpuset, the vhost-net threads live in that cgroup, and `taskset` can only move them onto cores inside it. Never run live `virsh emulatorpin` afterwards — it re-affines every thread and undoes the placement.
+- **`<emulatorpin>` must list the housekeeping cores PLUS the vhost core(s)** (e.g. `cpuset='0-7,11'`): libvirt applies it as the emulator cgroup's cpuset, the vhost-net threads live in that cgroup, and `taskset` can only move them onto cores inside it. Never run live `virsh emulatorpin` afterwards — it re-affines every thread and undoes the placement.
 - **Extend the hook**: give each entry in `PB_NICS` its core, `taskset -pc <core>` the PB thread before the `chrt`, and move every non-vCPU QEMU thread to the housekeeping cores (iterate `/proc/<qemu_pid>/task`, skip `CPU */KVM` and vhost threads).
 - **Verify under load** with step 12: the PB thread alone on its core, emulator threads on housekeeping, and the per-thread load check confirming which thread is which.
 
