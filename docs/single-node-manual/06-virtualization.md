@@ -75,8 +75,8 @@ The SSC600SW reference profile requires **six cores**:
 | Role | Cores | Purpose |
 |---|---|---|
 | Relay vCPUs | 4 | The guest's virtual CPUs. vCPU 0 runs the relay's OS and WebHMI; vCPUs 1–3 run protection. |
-| Emulator / iothread | 1–2 | QEMU's own threads and guest I/O. Must not share with a vCPU. |
-| Process-bus IRQs | 1 per NIC | Services the process-bus NIC interrupts. These sit on **housekeeping** cores, not in the isolated block — see below. |
+| Emulator / vhost-net thread | 1 per Process-bus NIC | QEMU's own threads and guest I/O. Must not share with a vCPU. |
+| Process-bus IRQs | 1  | Services the process-bus NIC interrupts. These sit on **isolated** cores, not in the housekeeping block — see below. |
 
 Everything else is **housekeeping**: the host OS, all other device interrupts, your SSH session,
 monitoring, and the storage stack. Leave it a real share — **at least 4 cores, and more on a
@@ -112,38 +112,27 @@ Worked on two different parts, to show the indices are *not* portable:
 | | 16-core part | 24-core part |
 |---|---|---|
 | Total cores (N) | 16 | 24 |
-| Housekeeping | **0–9** | **0–11** |
-| Isolated block | **10–15** | **18–23** |
-| &nbsp;&nbsp;emulator + iothread | 10–11 | 18–19 |
+| Housekeeping | **0–7** | **0–11** |
+| Isolated block | **8–15** | **18–23** |
+| &nbsp;&nbsp;emulator + iothread | 11, or 10–11 for PRP | 19, or 18–19 for PRP |
 | &nbsp;&nbsp;relay vCPUs 0–3 | 12, 13, 14, 15 | 20, 21, 22, 23 |
 | &nbsp;&nbsp;RT cache class (`RT_CORES`) | **13–15** | **21–23** |
-| Process-bus IRQ core(s) | 9, or 8 and 9 for PRP | 11, or 10 and 11 for PRP |
+| Process-bus IRQ core(s) | 9, also just 9 for PRP | 11, also just 11 for PRP |
 
 > **`RT_CORES` is the vCPUs *minus vCPU 0*.** The relay's first vCPU runs its OS and WebHMI; giving
 > it the protected cache partition lets that activity evict the protection cores' cache lines. On
 > the 16-core part the vCPUs are 12–15 and `RT_CORES` is 13–15.
 
-> **The requirement is a core of their own.** The relay vendor's engineering manual states that
+> **NIC IRQs require a core of their own.** The relay vendor's engineering manual states that
 > *"the interrupts and interrupt handlers must be isolated to their own CPU core"*. The part that is
 > not open to interpretation is **dedicated** — the process-bus interrupts must not share a CPU with
 > other work, and must never sit on an emulator or vCPU core.
 >
 > **Whether that core sits inside the `isolcpus` block is a site decision, and the default here is
-> housekeeping.** The vendor manual's own worked kernel command line pairs `isolcpus=4-15` with
-> `irqaffinity=0-3`, placing interrupts on housekeeping cores, and that is what this guide follows.
->
-> ⚠ **If you place the interrupt core inside the isolated block, keep it out of `nohz_full` and
-> `rcu_nocbs`.** Those parameters take their own CPU lists, independent of `isolcpus`. A core in
-> `nohz_full` is configured for uninterrupted execution — its timer tick is disabled and its RCU
-> callbacks are offloaded — so an interrupt arriving there forces the tick back on and generates
-> the work the isolation exists to remove. An isolated *and* tickless core is the worst placement
-> for a busy NIC queue. Confirm the intended arrangement with the relay vendor before departing
-> from the default.
+> on an isolated core.** This depends on traffic profile, the default is cautious until further testing.
 
-> **With two process-bus NICs (PRP), reserve two cores.** Both LANs carry Sampled Values at the
-> same time, so a single interrupt core makes them contend under exactly the load that matters.
-> ABB's setup script (step 09) applies one `CPUMASK` to every process-bus NIC, so that mask holds
-> both cores.
+> **With two process-bus NICs (PRP), reserve two cores for vhost-net threads.** Both LANs carry Sampled Values at the
+> same time, which makes them contend under exactly the load that matters.
 
 ### 4. Derive the values that follow from it
 
@@ -151,12 +140,12 @@ Four later steps need this layout expressed in different forms. Compute them now
 
 ```bash
 # Set these to YOUR numbers from the table above, then the rest is derived.
-ISOLATED="10-15"          # step 06 (this step) + step 08
+ISOLATED="8-15"           # step 06 (this step) + step 08
 VCPUS="12 13 14 15"       # step 10 <vcpupin>
-EMULATOR="10-11"          # step 10 <emulatorpin>
+EMULATOR="11"             # step 10 <emulatorpin>
 RT_CORES="13-15"          # step 09 cache class (vCPUs minus vCPU 0)
-IRQ_CORE=9                # step 09 process-bus IRQ core — HOUSEKEEPING, outside ISOLATED
-HK_LAST=9                 # highest housekeeping core (housekeeping = 0-HK_LAST)
+IRQ_CORE=9                # step 09 process-bus IRQ core — ISOLATED
+HK_LAST=7                 # highest housekeeping core (housekeeping = 0-HK_LAST)
 
 # CPUMASK and NON_RT_CORES for step 09 are HEX BITMASKS, not core numbers:
 printf 'CPUMASK=%x\n' $((1 << IRQ_CORE))          # core 9  -> 200
@@ -203,7 +192,7 @@ sudo tee /etc/tuned/realtime-virtual-host-variables.conf >/dev/null <<'EOF'
 # Cores handed to the RT guest (vCPUs + emulator). Adjust to YOUR topology.
 # These cores are removed from the kernel's general scheduling and IRQ
 # balancing so the guest owns them.
-isolated_cores=10-15
+isolated_cores=8-15
 
 # Leave isolated CPUs out of the managed IRQ set so device interrupts do
 # not land on the guest's cores.
