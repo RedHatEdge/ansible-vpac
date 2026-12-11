@@ -59,13 +59,13 @@ deviation from the step 01 layout, with three consequences.
 into a bridge port, and the SSH session over it drops. Do this from the server console (iDRAC/iLO/
 local), and put the host's management address, gateway and DNS on the bridge itself:
 
-​```bash
+```bash
 sudo nmcli connection add type bridge con-name br-station ifname br-station \
      ipv4.method manual ipv4.addresses <mgmt-ip>/<prefix> ipv4.gateway <gw> ipv4.dns <dns>
 sudo nmcli connection add type ethernet con-name br-station-port-<nic> ifname <nic> master br-station
 sudo nmcli connection delete <installer-profile-of-nic>
 sudo nmcli connection up br-station
-​```
+```
 
 Skip step 05's temporary `192.168.2.100/24` if the site's station-bus subnet is already
 192.168.2.0/24. The host address must still differ from the relay's (see the entry above).
@@ -73,12 +73,12 @@ Skip step 05's temporary `192.168.2.100/24` if the site's station-bus subnet is 
 **2. SSH and the web console face the station bus.** Step 04 says to expose Cockpit on management
 only. With one shared segment, restrict by source instead of by interface:
 
-​```bash
+```bash
 sudo firewall-cmd --permanent --zone=public --remove-service=ssh --remove-service=cockpit
 sudo firewall-cmd --permanent --zone=public --add-rich-rule='rule family=ipv4 source address=<admin-subnet> service name=ssh accept'
 sudo firewall-cmd --permanent --zone=public --add-rich-rule='rule family=ipv4 source address=<admin-subnet> service name=cockpit accept'
 sudo firewall-cmd --reload
-​```
+```
 
 **3. Host management traffic shares the relay's station-bus link** (MMS, web HMI, PCM600). Keep bulk
 transfers (image copies, backups, `dnf`) out of protection-critical periods. The process bus and PTP
@@ -362,10 +362,10 @@ For an Intel Xeon Gold 5412U (1 socket, 24 cores) with a 45 MiB, 12-way L3
 (3.75 MiB per way), vCPUs of SSC600SW on cores 20-23 and a 7.5 MiB RT
 partition (2 ways) for cores 21-23:
 
-​```bash
+```bash
 sudo pqos -e "llc:0=0x3ff;llc:1=0xc00"    # general: ways 0-9 (37.5 MiB) | RT: ways 10-11 (7.5 MiB)
 sudo pqos -a "llc:1=21,22,23"
-​```
+```
 
 (`0x800` would be one way = 3.75 MiB — below the 6 MiB floor. Matching step 09
 drop-in: `RT_CORES=21-23`, `RT_CACHE=0xc00`, `NON_RT_CACHE=0x3ff`.)
