@@ -114,7 +114,7 @@ The values in ABB's unit are for ABB's reference host. Set this host's values in
 | `CPUMASK` | Process-bus IRQ core(s) | Hex CPU mask, no `0x` | `200` (core 9) | Step 06 |
 | `NICS` | Process-bus interfaces | Space-separated names | `ens2f0` | Step 05 |
 
-Both cache masks must fit inside `/sys/fs/resctrl/info/L3/cbm_mask` (`7ff` on an 11-way L3; on a 12-way L3, `fff`, for example `0x3ff` and `0xc00`). The script applies one `CPUMASK` to every interface in `NICS`; with two process-bus NICs (PRP), give it both cores from step 06 (for example `300` for cores 8 and 9).
+Both cache masks must fit inside `/sys/fs/resctrl/info/L3/cbm_mask` (`7ff` on an 11-way L3; on a 12-way L3, `fff`, for example `0x3ff` and `0xc00`). The script applies one `CPUMASK` to every interface in `NICS`; with two process-bus NICs (PRP) both NICs share the single process-bus IRQ core from step 06 (`200` for core 9 on the 16-core example, `10000` for core 16 on the 24-core example).
 
 ```bash
 sudo systemctl edit ssc600-startup.service
