@@ -382,7 +382,7 @@ PLACE_THREADS=1
 # kvm-pit (the process-bus IRQ and vhost-net cores are isolated, not listed here).
 HK_CPUS="0-7"
 # Service re-run at VM start ("" = no restart).
-SETUP_SERVICE="ssc600-setup.service"
+SETUP_SERVICE="ssc600-startup.service"
 # 0 = fail open (log WARN, skip the stage), 1 = refuse the VM start on any problem.
 STRICT=0
 # -------------------------------------------------------------------------------
