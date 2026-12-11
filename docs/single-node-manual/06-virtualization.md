@@ -151,7 +151,7 @@ HK_LAST=7                 # highest housekeeping core (housekeeping = 0-HK_LAST)
 printf 'CPUMASK=%x\n' $((1 << IRQ_CORE))          # core 9  -> 200
                                                   # core 12 -> 1000
                                                   # PRP, cores 8 and 9: $(( (1<<8) | (1<<9) )) -> 300
-printf 'NON_RT_CORES=%x\n' $(( (1 << (HK_LAST + 1)) - 1 ))   # 0-9 -> 3ff
+printf 'NON_RT_CORES=%x\n' $(( (1 << (HK_LAST + 1)) - 1 ))   # 0-7 -> ff
 
 # L3 cache ways, for the step 09 pqos masks:
 lscpu | grep -i '^L3'                             # total L3, e.g. 22 MiB
