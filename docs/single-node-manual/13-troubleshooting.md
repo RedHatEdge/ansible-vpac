@@ -49,6 +49,41 @@ sudo nmcli connection modify br-station ipv4.addresses <host-addr>/24   # NOT th
 sudo nmcli connection up br-station
 ```
 
+## Management and station bus share one NIC (4-NIC PRP layout)
+
+**Situation:** a host with four usable ports running PRP needs two process-bus NICs and a dedicated
+PTP NIC, which leaves one port for both management and the station bus. This is a supported
+deviation from the step 01 layout, with three consequences.
+
+**1. The management address moves onto the station-bus bridge.** Step 05 converts the management NIC
+into a bridge port, and the SSH session over it drops. Do this from the server console (iDRAC/iLO/
+local), and put the host's management address, gateway and DNS on the bridge itself:
+
+​```bash
+sudo nmcli connection add type bridge con-name br-station ifname br-station \
+     ipv4.method manual ipv4.addresses <mgmt-ip>/<prefix> ipv4.gateway <gw> ipv4.dns <dns>
+sudo nmcli connection add type ethernet con-name br-station-port-<nic> ifname <nic> master br-station
+sudo nmcli connection delete <installer-profile-of-nic>
+sudo nmcli connection up br-station
+​```
+
+Skip step 05's temporary `192.168.2.100/24` if the site's station-bus subnet is already
+192.168.2.0/24. The host address must still differ from the relay's (see the entry above).
+
+**2. SSH and the web console face the station bus.** Step 04 says to expose Cockpit on management
+only. With one shared segment, restrict by source instead of by interface:
+
+​```bash
+sudo firewall-cmd --permanent --zone=public --remove-service=ssh --remove-service=cockpit
+sudo firewall-cmd --permanent --zone=public --add-rich-rule='rule family=ipv4 source address=<admin-subnet> service name=ssh accept'
+sudo firewall-cmd --permanent --zone=public --add-rich-rule='rule family=ipv4 source address=<admin-subnet> service name=cockpit accept'
+sudo firewall-cmd --reload
+​```
+
+**3. Host management traffic shares the relay's station-bus link** (MMS, web HMI, PCM600). Keep bulk
+transfers (image copies, backups, `dnf`) out of protection-critical periods. The process bus and PTP
+are unaffected.
+
 ## A bridge enslaved the wrong NICs
 
 **Cause:** a bridge was created enslaving more interfaces than intended, including management or other critical NICs. A bridge port profile created without `ifname` has no interface binding and can attach whichever NIC is available.
