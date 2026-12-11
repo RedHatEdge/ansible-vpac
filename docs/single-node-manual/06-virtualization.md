@@ -112,7 +112,7 @@ Worked on two different parts, to show the indices are *not* portable:
 | | 16-core part | 24-core part |
 |---|---|---|
 | Total cores (N) | 16 | 24 |
-| Housekeeping | **0–7** | **0–11** |
+| Housekeeping | **0–7** | **0–15** |
 | Isolated block | **8–15** | **16–23** |
 | &nbsp;&nbsp;emulator + iothread | 11, or 10–11 for PRP | 19, or 18–19 for PRP |
 | &nbsp;&nbsp;relay vCPUs 0–3 | 12, 13, 14, 15 | 20, 21, 22, 23 |
