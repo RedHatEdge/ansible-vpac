@@ -321,3 +321,16 @@ sudo pqos -a "llc:1=13,14,15"
 
 (`0x600` would be only 2 ways = 4 MiB on this part — below the 6 MiB the relay
 requires. Non-overlap matters: the general mask must not include the RT ways.)
+
+
+For an Intel Xeon Gold 5412U (1 socket, 24 cores) with a 45 MiB, 12-way L3
+(3.75 MiB per way), vCPUs of SSC600SW on cores 20-23 and a 7.5 MiB RT
+partition (2 ways) for cores 21-23:
+
+​```bash
+sudo pqos -e "llc:0=0x3ff;llc:1=0xc00"    # general: ways 0-9 (37.5 MiB) | RT: ways 10-11 (7.5 MiB)
+sudo pqos -a "llc:1=21,22,23"
+​```
+
+(`0x800` would be one way = 3.75 MiB — below the 6 MiB floor. Matching step 09
+drop-in: `RT_CORES=21-23`, `RT_CACHE=0xc00`, `NON_RT_CACHE=0x3ff`.)
