@@ -31,7 +31,25 @@ sudo virsh version
 
 The daemons exit after two minutes without clients and restart on demand through their sockets, so check the sockets rather than the services.
 
-If the station-bus libvirt network was deferred in step 05, define it now:
+### Define a libvirt network for station-bus
+
+Define a **libvirt network** on the bridge. The VM XML references the network by name (`net-station`), which decouples it from the bridge device name. Create the network definition with an editor:
+
+```bash
+vi /tmp/net-station.xml
+```
+
+Enter this content and save:
+
+```xml
+<network>
+  <name>net-station</name>
+  <forward mode='bridge'/>
+  <bridge name='br-station'/>
+</network>
+```
+
+Define, start, and autostart the network:
 
 ```bash
 sudo virsh net-define /tmp/net-station.xml
@@ -39,6 +57,20 @@ sudo virsh net-start net-station
 sudo virsh net-autostart net-station
 sudo virsh net-list --all
 ```
+
+
+### Remove the libvirt default network
+
+libvirt defines a `default` NAT network (`virbr0`, 192.168.122.0/24) and starts it with the libvirt network service. While a NAT network runs, libvirt enables IPv4 forwarding on the host. A protection host does not route or NAT for its guests, so remove the network:
+
+```bash
+sudo virsh net-destroy default
+sudo virsh net-autostart default --disable
+sudo virsh net-undefine default
+sudo virsh net-list --all          # net-station only
+```
+
+Forwarding that libvirt enabled can remain on until the next reboot. Step 08 verifies that it is off.
 
 ## Apply the real-time host tuned profile
 
