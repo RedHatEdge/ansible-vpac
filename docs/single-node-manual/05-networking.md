@@ -106,6 +106,8 @@ If the site's station-bus subnet is itself 192.168.2.0/24, skip this: the bridge
 
 > A bridge is used here rather than macvtap because the station bus carries MMS and the relay's web HMI, which the host and PCM600 must reach through the host network. A bridge allows the host, the VM, and the rest of the segment to communicate. The process bus uses a different mechanism (below).
 
+The virtual network itself will be configured in step 05.
+
 ## Process bus — reserved, no IP
 
 The process bus carries GOOSE and Sampled Values: Layer-2 multicast protection signaling at sub-millisecond cadence. The relay receives it by **macvtap passthrough** — frames go from the wire directly into the VM, bypassing the host bridge to minimize latency.
