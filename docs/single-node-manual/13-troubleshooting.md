@@ -170,6 +170,33 @@ ethtool -l <nic>                            # "Combined" current vs what was con
 **Fix:** blacklist the driver (step 08, "Keep the RDMA driver off the NICs") and reboot. Then confirm
 `ethtool -l` reports the intended queue count.
 
+## SV latency spikes on all streams at once under high SV load — host drop counters clean
+
+**Cause:** in macvtap bridge mode multicast is passed from the NIC IRQ thread to a SCHED_OTHER
+kworker on the IRQ core (`macvlan_process_broadcast`) before it reaches vhost-net. Under high SV
+rates the FIFO IRQ threads starve it (RT throttling is off on this host); every stream is delayed
+together, and beyond the 1000-entry queue frames are dropped (`rx_dropped` on the lower NIC). The
+relay sets its process-bus port(s) promiscuous, which forces every multicast frame onto this path.
+
+**Diagnose:** measure the wait between queueing and execution (`dnf -y install bpftrace`):
+
+​```bash
+#macvlan is a module: kaddr() cannot resolve it, take the address from kallsyms (as root)
+ADDR=$(sudo awk '$3=="macvlan_process_broadcast" {print "0x"$1; exit}' /proc/kallsyms)
+sudo bpftrace -e '
+tracepoint:workqueue:workqueue_queue_work /args->function == '"$ADDR"'/
+{ @q[args->work] = nsecs; @queued = count(); }
+tracepoint:workqueue:workqueue_execute_start /args->function == '"$ADDR"' && @q[args->work]/
+{ @wait_us = hist((nsecs - (uint64)@q[args->work]) / (uint64)1000); delete(@q[args->work]); }'
+​```
+
+Waits in the milliseconds at the relay's spike times confirm it. `@queued` staying at 0 under SV
+load means multicast is already delivered inline (lower NIC not promiscuous); this entry does not apply.
+
+**Fix:** the step 10 udev rule `90-macvtap-bclim.rules` (`bclim -1`, inline delivery), then restart
+the VM. 
+
+
 ## PTP port goes FAULTY after maintenance and does not recover
 
 **Cause:** a driver reload, firmware update, or reconfiguration of the PTP NIC re-initialises its

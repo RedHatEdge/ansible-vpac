@@ -154,6 +154,10 @@ ping -c3 <relay-station-bus-ip>
 # Process bus — confirm the macvtap is attached and the NIC carries no host IP:
 sudo virsh domiflist ssc600-01             # one interface of type 'direct' (macvtap)
 ip -br addr show ens2f0                     # process-bus NIC: UP, still NO host IP
+
+# Macvtap - confirm macvtap is tuned for multicast traffic
+for mt in $(ls /sys/class/net | grep ^macvtap); do echo "$mt $(ip -d link show $mt | grep -oE 'bclim [-0-9]+' || echo 'bclim 1 (default)')"; done   # every PB macvtap: bclim -1
+
 ```
 
 In the PRP variant (steps 01/05/10): `domiflist` shows **two** `direct` interfaces on two different physical NICs, and both process-bus NICs must show UP with no host IP.

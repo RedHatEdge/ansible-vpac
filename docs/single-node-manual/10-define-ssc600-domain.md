@@ -388,6 +388,8 @@ STRICT=0
 # -------------------------------------------------------------------------------
 
 set -x
+set -u
+exec >>/var/log/qemu-vhost-hook.log 2>&1
 
 vm_name=$1
 vm_action=$2
@@ -608,5 +610,30 @@ Under many parallel Sampled-Values streams, the process-bus vhost-net thread can
 - **`<emulatorpin>` must list the housekeeping cores PLUS the vhost core(s)** (e.g. `cpuset='0-7,11'`): libvirt applies it as the emulator cgroup's cpuset, the vhost-net threads live in that cgroup, and `taskset` can only move them onto cores inside it. Never run live `virsh emulatorpin` afterwards — it re-affines every thread and undoes the placement.
 - **Extend the hook**: give each entry in `PB_NICS` its core, `taskset -pc <core>` the PB thread before the `chrt`, and move every non-vCPU QEMU thread to the housekeeping cores (iterate `/proc/<qemu_pid>/task`, skip `CPU */KVM` and vhost threads).
 - **Verify under load** with step 12: the PB thread alone on its core, emulator threads on housekeeping, and the per-thread load check confirming which thread is which.
+
+### Macvtap tuning for multicast traffic
+
+In macvtap bridge mode, multicast (all SV/GOOSE) is handed from the NIC IRQ thread (FIFO 50, IRQ core) to the per-CPU `system_wq`, i.e. a SCHED_OTHER `kworker/<irq-core>:N` (`macvlan_process_broadcast`, queue `bcqueuelen 1000`). Only after that does it reach the vhost-net thread.
+`bclim -1` (kernel `IFLA_MACVLAN_BC_CUTOFF = -1`) empties the broadcast filter, so multicast is delivered inline in the IRQ thread. This has to be applied with and without PRP in the setup to every process-bus NIC.
+
+`bclim` belongs to the lower NIC (the macvlan "port"), not to one macvtap. The kernel creates the port with `bc_cutoff = 1` (hard-coded, no module parameter or sysctl) when the first macvtap on that NIC appears, and removes it again with the last one, i.e. at every VM stop. A udev rule sets it again on every macvtap creation (VM start, restart, interface hotplug), independent of libvirt and the hook:
+
+```bash
+sudo tee /etc/udev/rules.d/90-macvtap-bclim.rules >/dev/null <<'EOF'
+# Deliver multicast (IEC 61850 SV/GOOSE) inline in the NIC IRQ thread instead of
+# via the macvlan broadcast-queue kworker. bclim is per lower NIC and resets
+# when its last macvtap goes away, so it is set on every macvtap creation.
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="macvtap*", RUN+="/usr/sbin/ip link set dev %k type macvtap bclim -1"
+EOF
+sudo udevadm control --reload
+```
+
+The rule only affects macvtaps created after it is loaded. Restart the VM (or run `sudo ip link set dev <macvtap> type macvtap bclim -1` once) for a VM that is already running. It applies to all macvtaps; on a non-process-bus macvtap the only effect is slightly more work in that NIC's IRQ thread on a housekeeping core.
+
+Validate the change got applied via:
+```bash
+for mt in $(ls /sys/class/net | grep ^macvtap); do echo "$mt $(ip -d link show $mt | grep -oE 'bclim [-0-9]+' || echo 'bclim 1 (default)')"; done   # every PB macvtap: bclim -1
+```
+
 
 Continue to [11 — Start and license](11-start-and-license.md).
