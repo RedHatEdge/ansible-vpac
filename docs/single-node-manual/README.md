@@ -58,6 +58,7 @@ From host tuning onward the procedure is identical on both paths; only how packa
 | 11 | [Start and license](11-start-and-license.md) | Boot the VM, pin vhost-net threads, autostart, web HMI, PCM600 activation |
 | 12 | [Validate](12-validate.md) | cyclictest under load, device-IRQ/jitter checks, PTP offset, VM health, GOOSE/SV path |
 | 13 | [Troubleshooting](13-troubleshooting.md) | Symptoms and causes |
+| 14 | [Test environment and tested hardware](14-test-environment-and-hardware.md) | How hosts are tested, pass criteria, catalog of tested hardware |
 
 Work through the steps in order. Real-time tuning depends on the kernel and isolation being in place, and the VM depends on networking, hugepages, and the cache controller being ready before it starts. Performing steps out of order produces a VM that boots but does not meet latency targets.
 

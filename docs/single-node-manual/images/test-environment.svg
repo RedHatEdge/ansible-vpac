@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 660" font-family="'Red Hat Display', 'Red Hat Text', 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <filter id="shadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="1" dy="2" stdDeviation="2.5" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <!-- Background (white) -->
+  <rect width="1100" height="660" fill="#FFFFFF" rx="6"/>
+
+  <!-- Title -->
+  <text x="550" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#1a1a1a">vPAC Single-Node Test Environment</text>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- RHEL host — Infrastructure (Teal) -->
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <rect x="155" y="56" width="790" height="344" rx="10" fill="#F2F9F9" stroke="#009596" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="173" y="80" font-size="14" font-weight="700" fill="#003737">RHEL KVM Host</text>
+  <text x="173" y="96" font-size="10" fill="#005F5F">Red Hat Enterprise Linux 9 / 10 · Real-Time Kernel · KVM </text>
+
+  <!-- ── SSC600 VM — Application (Green) ───────────────────────── -->
+  <rect x="180" y="112" width="380" height="178" rx="8" fill="#F3FAF2" stroke="#3E8635" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="370" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#1E4620">ABB SSC600 SW</text>
+  <text x="370" y="150" text-anchor="middle" font-size="10" fill="#2D6A24">KVM Virtual Machine · 4 vCPUs pinned to isolated cores · SCHED_FIFO 50</text>
+
+  <rect x="200" y="160" width="165" height="32" rx="4" fill="#fff" stroke="#8BC48B" stroke-width="1"/>
+  <text x="282" y="175" text-anchor="middle" font-size="10" font-weight="600" fill="#2D6A24">Protection &amp; Control</text>
+  <text x="282" y="186" text-anchor="middle" font-size="8.5" fill="#3E8635">application configuration at 100 %</text>
+
+  <rect x="375" y="160" width="165" height="32" rx="4" fill="#fff" stroke="#8BC48B" stroke-width="1"/>
+  <text x="457" y="175" text-anchor="middle" font-size="10" font-weight="600" fill="#2D6A24">Self-Supervision</text>
+  <text x="457" y="186" text-anchor="middle" font-size="8.5" fill="#3E8635">SV and P&amp;C latency, SV quality</text>
+
+  <rect x="200" y="198" width="165" height="32" rx="4" fill="#fff" stroke="#8BC48B" stroke-width="1"/>
+  <text x="282" y="213" text-anchor="middle" font-size="10" font-weight="600" fill="#2D6A24">SV Subscriber</text>
+  <text x="282" y="224" text-anchor="middle" font-size="8.5" fill="#3E8635">30 streams · IEC 61850-9-2LE</text>
+
+  <rect x="375" y="198" width="165" height="32" rx="4" fill="#fff" stroke="#8BC48B" stroke-width="1"/>
+  <text x="457" y="213" text-anchor="middle" font-size="10" font-weight="600" fill="#2D6A24">MMS Server</text>
+  <text x="457" y="224" text-anchor="middle" font-size="8.5" fill="#3E8635">5 clients · buffered reports</text>
+
+  <!-- SSC600 VM NICs — Infrastructure (Teal) -->
+  <rect x="192" y="248" width="115" height="32" rx="4" fill="#E8F5F5" stroke="#009596" stroke-width="1"/>
+  <text x="249" y="262" text-anchor="middle" font-size="9" font-weight="600" fill="#003737">Process Bus LAN A</text>
+  <text x="249" y="273" text-anchor="middle" font-size="8" fill="#005F5F">macvtap (bridge mode)</text>
+
+  <rect x="320" y="248" width="115" height="32" rx="4" fill="#E8F5F5" stroke="#009596" stroke-width="1" stroke-dasharray="4,3"/>
+  <text x="377" y="262" text-anchor="middle" font-size="9" font-weight="600" fill="#003737">Process Bus LAN B</text>
+  <text x="377" y="273" text-anchor="middle" font-size="8" fill="#005F5F">macvtap · PRP only</text>
+
+  <rect x="448" y="248" width="100" height="32" rx="4" fill="#E8F5F5" stroke="#009596" stroke-width="1"/>
+  <text x="498" y="262" text-anchor="middle" font-size="9" font-weight="600" fill="#003737">Station Bus</text>
+  <text x="498" y="273" text-anchor="middle" font-size="8" fill="#005F5F">bridged</text>
+
+  <!-- ── Host real-time layout — Infrastructure (Teal) ──────────── -->
+  <rect x="590" y="112" width="330" height="128" rx="8" fill="#fff" stroke="#009596" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="755" y="134" text-anchor="middle" font-size="13" font-weight="700" fill="#003737">Host Real-Time Layout</text>
+
+  <rect x="606" y="146" width="298" height="22" rx="3" fill="#E8F5F5" stroke="#80CACA" stroke-width="1"/>
+  <text x="755" y="161" text-anchor="middle" font-size="9.5" fill="#005F5F">Isolated cores: VM vCPUs · process-bus IRQs · vhost-net</text>
+
+  <rect x="606" y="174" width="298" height="22" rx="3" fill="#E8F5F5" stroke="#80CACA" stroke-width="1"/>
+  <text x="755" y="189" text-anchor="middle" font-size="9.5" fill="#005F5F">Housekeeping cores: host services · emulator threads</text>
+
+  <rect x="606" y="202" width="298" height="22" rx="3" fill="#E8F5F5" stroke="#80CACA" stroke-width="1"/>
+  <text x="755" y="217" text-anchor="middle" font-size="9.5" fill="#005F5F">1 GiB hugepages · L3 cache partition · cyclictest probe</text>
+
+  <!-- ptp4l / phc2sys -->
+  <rect x="470" y="298" width="120" height="22" rx="3" fill="#fff" stroke="#7c3aed" stroke-width="1.2"/>
+  <text x="530" y="313" text-anchor="middle" font-size="9.5" font-weight="600" fill="#5b21b6">ptp4l · phc2sys</text>
+
+  <!-- ── RHEL host NICs — Infrastructure (Teal) ───────────────────── -->
+  <rect x="190" y="334" width="120" height="50" rx="5" fill="#E8F5F5" stroke="#009596" stroke-width="1.2"/>
+  <text x="250" y="353" text-anchor="middle" font-size="10" font-weight="700" fill="#003737">Host NIC</text>
+  <text x="250" y="368" text-anchor="middle" font-size="8.5" fill="#005F5F">Process Bus LAN A</text>
+
+  <rect x="330" y="334" width="120" height="50" rx="5" fill="#E8F5F5" stroke="#009596" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="390" y="353" text-anchor="middle" font-size="10" font-weight="700" fill="#003737">Host NIC</text>
+  <text x="390" y="368" text-anchor="middle" font-size="8.5" fill="#005F5F">Process Bus LAN B (PRP)</text>
+
+  <rect x="470" y="334" width="120" height="50" rx="5" fill="#E8F5F5" stroke="#009596" stroke-width="1.2"/>
+  <text x="530" y="353" text-anchor="middle" font-size="10" font-weight="700" fill="#003737">Host NIC</text>
+  <text x="530" y="368" text-anchor="middle" font-size="8.5" fill="#005F5F">PTP (dedicated)</text>
+
+  <rect x="650" y="334" width="120" height="50" rx="5" fill="#E8F5F5" stroke="#009596" stroke-width="1.2"/>
+  <text x="710" y="353" text-anchor="middle" font-size="10" font-weight="700" fill="#003737">Host NIC</text>
+  <text x="710" y="368" text-anchor="middle" font-size="8.5" fill="#005F5F">Station Bus (bridge)</text>
+
+  <rect x="790" y="334" width="120" height="50" rx="5" fill="#E8F5F5" stroke="#009596" stroke-width="1.2"/>
+  <text x="850" y="353" text-anchor="middle" font-size="10" font-weight="700" fill="#003737">Host NIC</text>
+  <text x="850" y="368" text-anchor="middle" font-size="8.5" fill="#005F5F">Management</text>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- Internal connections: VM NICs / ptp4l to host NICs (dashed) -->
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- LAN A macvtap -->
+  <line x1="249" y1="280" x2="249" y2="334" stroke="#1a7db6" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <!-- LAN B macvtap (PRP) -->
+  <path d="M377,280 L377,300 Q377,306 383,306 L384,306 Q390,306 390,312 L390,334" fill="none" stroke="#1a7db6" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <!-- Station bus bridge -->
+  <path d="M548,264 L702,264 Q710,264 710,272 L710,334" fill="none" stroke="#0a7e3f" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <!-- ptp4l to PTP NIC -->
+  <line x1="530" y1="320" x2="530" y2="334" stroke="#7c3aed" stroke-width="1.2" stroke-dasharray="4,3"/>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- Switches — Services (Gray) -->
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <rect x="180" y="450" width="430" height="50" rx="6" fill="#F5F5F5" stroke="#6A6E73" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="395" y="473" text-anchor="middle" font-size="13" font-weight="700" fill="#3C3F42">Process Bus Network</text>
+  <text x="395" y="487" text-anchor="middle" font-size="9" fill="#6A6E73">Layer 2 multicast · PTP transparent clock · one LAN, or LAN A + LAN B for PRP</text>
+
+  <rect x="650" y="450" width="270" height="50" rx="6" fill="#F5F5F5" stroke="#6A6E73" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="785" y="473" text-anchor="middle" font-size="13" font-weight="700" fill="#3C3F42">Station Bus Network</text>
+  <text x="785" y="487" text-anchor="middle" font-size="9" fill="#6A6E73">TCP/IP · MMS · HTTPS</text>
+
+  <!-- Host NICs → networks -->
+  <line x1="250" y1="384" x2="250" y2="450" stroke="#1a7db6" stroke-width="1.5"/>
+  <line x1="390" y1="384" x2="390" y2="450" stroke="#1a7db6" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <line x1="530" y1="384" x2="530" y2="450" stroke="#7c3aed" stroke-width="1.5"/>
+  <line x1="710" y1="384" x2="710" y2="450" stroke="#0a7e3f" stroke-width="1.5"/>
+  <line x1="850" y1="384" x2="850" y2="450" stroke="#0a7e3f" stroke-width="1.5"/>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- Surrounding devices — Services (Gray) -->
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <rect x="180" y="548" width="150" height="56" rx="6" fill="#F5F5F5" stroke="#6A6E73" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="255" y="572" text-anchor="middle" font-size="12" font-weight="700" fill="#3C3F42">PTP Grandmaster</text>
+  <text x="255" y="587" text-anchor="middle" font-size="9" fill="#6A6E73">IEC 61850-9-3 · &lt; 1 µs</text>
+
+  <rect x="350" y="548" width="260" height="56" rx="6" fill="#F5F5F5" stroke="#6A6E73" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="480" y="572" text-anchor="middle" font-size="12" font-weight="700" fill="#3C3F42">30 × SV Publishers</text>
+  <text x="480" y="587" text-anchor="middle" font-size="9" fill="#6A6E73">merging units or simulator · 4000 / 4800 Sa/s each</text>
+
+  <rect x="650" y="548" width="150" height="56" rx="6" fill="#F5F5F5" stroke="#6A6E73" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="725" y="572" text-anchor="middle" font-size="12" font-weight="700" fill="#3C3F42">5 × MMS Clients</text>
+  <text x="725" y="587" text-anchor="middle" font-size="9" fill="#6A6E73">SCADA / historian / simulator</text>
+
+  <!-- Devices → networks -->
+  <line x1="255" y1="548" x2="255" y2="500" stroke="#7c3aed" stroke-width="1.8"/>
+  <line x1="450" y1="548" x2="450" y2="500" stroke="#1a7db6" stroke-width="2.2"/>
+  <line x1="560" y1="548" x2="560" y2="500" stroke="#7c3aed" stroke-width="1.8"/>
+  <line x1="725" y1="548" x2="725" y2="500" stroke="#0a7e3f" stroke-width="1.5"/>
+
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <!-- Legend -->
+  <!-- ════════════════════════════════════════════════════════════════ -->
+  <rect x="820" y="530" width="130" height="112" rx="6" fill="#fff" stroke="#d4d4d4" stroke-width="1"/>
+  <text x="834" y="550" font-size="11" font-weight="700" fill="#3C3F42">Legend</text>
+
+  <line x1="834" y1="568" x2="864" y2="568" stroke="#1a7db6" stroke-width="2.5"/>
+  <text x="872" y="572" font-size="10" fill="#1a7db6" font-weight="600">Sampled Values</text>
+
+  <line x1="834" y1="586" x2="864" y2="586" stroke="#7c3aed" stroke-width="2"/>
+  <text x="872" y="590" font-size="10" fill="#7c3aed" font-weight="600">PTP</text>
+
+  <line x1="834" y1="604" x2="864" y2="604" stroke="#0a7e3f" stroke-width="1.5"/>
+  <text x="872" y="608" font-size="10" fill="#0a7e3f" font-weight="600">Station Bus</text>
+
+  <line x1="834" y1="622" x2="864" y2="622" stroke="#6A6E73" stroke-width="1.5" stroke-dasharray="5,3"/>
+  <text x="872" y="626" font-size="10" fill="#6A6E73" font-weight="600">PRP only</text>
+</svg>
